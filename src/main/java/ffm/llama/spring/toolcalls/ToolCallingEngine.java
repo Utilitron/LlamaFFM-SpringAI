@@ -1,0 +1,186 @@
+package ffm.llama.spring.toolcalls;
+
+import ffm.llama.sampling.LlamaSampler;
+import ffm.llama.service.LlmService;
+import ffm.llama.service.LlmService.LlmMessage;
+import ffm.llama.service.LlmService.ChatMessage;
+import ffm.llama.service.LlmService.ChatMessageWithTools;
+
+import ffm.llama.spring.MessageTranslator;
+import ffm.llama.spring.toolcalls.parsers.*;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.tool.ToolCallback;
+
+import java.nio.file.Paths;
+import java.util.*;
+
+import static ffm.llama.spring.utils.JsonUtil.formatToolsAsJson;
+
+/**
+ * Comprehensive tool calling support for llama.cpp models in Spring AI.
+ * Backed by FFM and native chat templates.
+ */
+public class ToolCallingEngine {
+
+    private static final int MAX_ITERATIONS = 10;
+
+    private final LlmService llmService;
+    private final String modelName;
+    private final Map<String, ToolCallback> toolCallbacks;
+    private final String templateName;
+
+    public ToolCallingEngine(LlmService llmService, String modelPath, Map<String, ToolCallback> toolCallbacks) {
+        this.llmService = llmService;
+        this.modelName = Paths.get(modelPath).getFileName().toString();
+        this.toolCallbacks = toolCallbacks;
+
+        this.templateName = llmService.getModelInfo(Paths.get(modelName).getFileName().toString()).templateName();
+    }
+
+    /**
+     * Get the template strategy for this model
+     */
+    private ToolCallParser getToolCallParser() {
+        return switch (templateName.toLowerCase()) {
+            case "llama3" -> new Llama3Parser();
+            case "mistral-v3", "mistral-v7", "mistral-v3-tekken", "mistral-v7-tekken" -> new MistralParser();
+            case "chatml", "phi3", "phi4" -> new ChatMLParser();
+            case "command-r" -> new CommandRParser();
+            default -> new GenericParser();
+        };
+    }
+
+    /**
+     * Execute tool calling workflow with template-aware tool injection
+     *
+     * @param messages Initial conversation messages
+     * @param samplerConfig Sampling configuration
+     * @param options Chat options (must be ToolCallingChatOptions)
+     * @param toolContextMap Context map to pass to tool callbacks
+     * @return Final ChatResponse after tool execution
+     */
+    public ChatResponse executeToolCalling(
+            List<LlmMessage> messages,
+            LlamaSampler.SamplerConfig samplerConfig,
+            ChatOptions options,
+            Map<String, Object> toolContextMap) {
+
+        if (!(options instanceof ToolCallingChatOptions toolOptions)) {
+            throw new IllegalArgumentException("Tool calling requires ToolCallingChatOptions");
+        }
+
+        // Prepare tool definitions once
+        String toolsJson = formatToolsAsJson(toolCallbacks);
+
+        // Wrap the first system message with the Tools interface to trigger native injection
+        List<LlmMessage> conversationHistory = new ArrayList<>(messages);
+        injectToolsInterface(conversationHistory, toolsJson);
+
+        // Agentic loop
+        int iteration = 0;
+        while (iteration < MAX_ITERATIONS) {
+            iteration++;
+
+            // Generate response
+            String assistantResponse = llmService.generate(Paths.get(modelName).getFileName().toString(), conversationHistory, samplerConfig);
+
+            // Get template-specific strategy
+            ToolCallParser parser = getToolCallParser();
+
+            // Parse tool calls
+            List<ToolCall> toolCalls = parser.parseToolCalls(assistantResponse);
+
+            if (toolCalls.isEmpty()) {
+                return new ChatResponse(List.of(new Generation(new AssistantMessage(assistantResponse))));
+            }
+
+            // Add assistant message with tool call intent
+            conversationHistory.add(new ChatMessage("assistant", assistantResponse));
+            //conversationHistory.add(new ChatMessage("assistant", strategy.cleanResponse(assistantResponse)));
+
+            // Build the ToolContext from the Map
+            ToolContext toolContext = new ToolContext(toolContextMap);
+
+            // Execute tool calls with context
+            List<ToolResponseMessage.ToolResponse> toolResponses = executeTools(toolCalls, toolContext);
+
+            // Add tool results back to history
+            Message springToolMsg = ToolResponseMessage.builder().responses(toolResponses).build();
+
+            conversationHistory.addAll(MessageTranslator.translate(List.of(springToolMsg)));
+        }
+
+        // Max iterations reached
+        throw new IllegalStateException("Tool calling exceeded maximum iterations (" + MAX_ITERATIONS + ")");
+    }
+
+    /**
+     * Injects the Tools interface into the conversation history
+     */
+    private void injectToolsInterface(List<LlmMessage> history, String toolsJson) {
+        for (int i = 0; i < history.size(); i++) {
+            LlmMessage m = history.get(i);
+            if ("system".equals(m.role())) {
+                history.set(i, new ChatMessageWithTools(m.role(), m.content(), toolsJson));
+                return;
+            }
+        }
+        // Fallback: prepend a system message if none exists
+        history.addFirst(new ChatMessageWithTools("system", "You are a helpful assistant with tools.", toolsJson));
+    }
+
+    /**
+     * Execute tool calls and collect responses
+     */
+    private List<ToolResponseMessage.ToolResponse> executeTools(List<ToolCall> toolCalls, ToolContext toolContext) {
+        List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
+
+        for (ToolCall call : toolCalls) {
+            ToolCallback callback = toolCallbacks.get(call.name());
+            String result;
+            if (callback == null) {
+                result = "Error: Unknown function: " + call.name();
+            } else {
+                try {
+                    // Execute function with context
+                    // ToolCallback.call(String functionInput, Map<String, Object> context)
+                    result = callback.call(call.arguments(), toolContext);
+                } catch (Exception e) {
+                    result = "Error executing " + call.name() + ": " + e.getMessage();
+                }
+            }
+            responses.add(new ToolResponseMessage.ToolResponse(UUID.randomUUID().toString(), call.name(), result));
+        }
+
+        return responses;
+    }
+
+    /**
+     * Command-R template strategy (Cohere)
+     * Uses special action syntax
+     * /
+    static class CommandR cleaner implements ToolCallParser {
+
+        public String cleanResponse(String response) {
+            // Remove all special Command-R tags
+            String cleaned = response.replaceAll("<\\|START_THINKING\\|>.*?<\\|END_THINKING\\|>", "");
+            cleaned = cleaned.replaceAll("<\\|START_ACTION\\|>.*?<\\|END_ACTION\\|>", "");
+            cleaned = cleaned.replaceAll("<\\|START_RESPONSE\\|>|</?\\|START_RESPONSE\\|>", "");
+            cleaned = cleaned.replaceAll("<\\|END_RESPONSE\\|>", "");
+            cleaned = cleaned.replaceAll("<\\|END_OF_TURN_TOKEN\\|>", "");
+            cleaned = cleaned.replaceAll("<\\|START_OF_TURN_TOKEN\\|><\\|CHATBOT_TOKEN\\|>", "");
+            return cleaned.trim();
+        }    }
+*/
+
+    /**
+     * Helpers
+     */
+}

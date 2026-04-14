@@ -1,8 +1,9 @@
 package ffm.llama.spring;
 
-import ffm.llama.service.LlmService.ChatMessage;
-import ffm.llama.service.LlmService.ToolMessage;
-import ffm.llama.service.LlmService.LlmMessage;
+import ffm.llama.message.ChatMessage;
+import ffm.llama.message.MessageRole;
+import ffm.llama.message.ToolMessage;
+import ffm.llama.message.LlmMessage;
 import org.springframework.ai.chat.messages.*;
 
 import java.util.List;
@@ -32,26 +33,27 @@ public class MessageTranslator {
             ToolResponseMessage.ToolResponse response = toolMsg.getResponses().getFirst();
 
             return new ToolMessage(
-                    "tool",
+                    MessageRole.TOOL,
                     response.id(),
                     response.name(),
                     response.responseData()
             );
         }
 
-        String role = getRoleName(message.getMessageType());
+        // Convert Spring AI MessageType to our MessageRole
+        MessageRole role = mapMessageType(message.getMessageType());
         return new ChatMessage(role, message.getText());
     }
 
     /**
-     * Map Spring AI MessageType to role string
+     * Map Spring AI MessageType to MessageRole
      */
-    private static String getRoleName(MessageType messageType) {
+    private static MessageRole mapMessageType(MessageType messageType) {
         return switch (messageType) {
-            case SYSTEM -> "system";
-            case USER -> "user";
-            case ASSISTANT -> "assistant";
-            case TOOL -> "tool";
+            case SYSTEM -> MessageRole.SYSTEM;
+            case USER -> MessageRole.USER;
+            case ASSISTANT -> MessageRole.ASSISTANT;
+            case TOOL -> MessageRole.TOOL;
         };
     }
 
@@ -68,11 +70,11 @@ public class MessageTranslator {
      * Translate a single message back to Spring AI format
      */
     private static Message translateBackSingle(LlmMessage message) {
-        return switch (message.role().toLowerCase()) {
-            case "system" -> new SystemMessage(message.content());
-            case "user" -> new UserMessage(message.content());
-            case "assistant" -> new AssistantMessage(message.content());
-            case "tool" -> {
+        return switch (message.role()) {
+            case SYSTEM -> new SystemMessage(message.content());
+            case USER -> new UserMessage(message.content());
+            case ASSISTANT -> new AssistantMessage(message.content());
+            case TOOL -> {
                 if (message instanceof ToolMessage tool) {
                     yield ToolResponseMessage.builder()
                             .responses(List.of(

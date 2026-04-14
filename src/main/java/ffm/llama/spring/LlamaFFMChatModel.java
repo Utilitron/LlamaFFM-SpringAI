@@ -2,9 +2,10 @@ package ffm.llama.spring;
 
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
-import ffm.llama.service.LlmService.LlmMessage;
+import ffm.llama.message.LlmMessage;
 
 import ffm.llama.spring.toolcalls.ToolCallingEngine;
+import ffm.llama.spring.utils.ModelHandle;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -16,7 +17,6 @@ import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import reactor.core.publisher.Flux;
 
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +37,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
     private final LlmService llmService;
-    private final String modelName;
+    private final ModelHandle modelHandle;
     private final LlamaFFMChatOptions defaultOptions;
     private final Map<String, ToolCallback> toolCallbacks;
 
@@ -72,10 +72,9 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
      */
     public LlamaFFMChatModel(LlmService llmService, String modelPath, LlamaFFMChatOptions defaultOptions, Map<String, ToolCallback> toolCallbacks) {
         this.llmService = llmService;
-        this.modelName = Paths.get(modelPath).getFileName().toString();
+        this.modelHandle = ModelHandle.fromPath(modelPath);
         this.defaultOptions = defaultOptions;
         this.toolCallbacks = toolCallbacks != null ? toolCallbacks : new HashMap<>();
-
     }
 
     @Override
@@ -84,17 +83,12 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     }
 
     /**
-     * Register a function callback for tool calling
+     * Get the model identifier for this chat model.
+     *
+     * @return ModelHandle containing normalized model filename
      */
-    public void registerTool(String name, ToolCallback callback) {
-        this.toolCallbacks.put(name, callback);
-    }
-
-    /**
-     * Unregister a function callback
-     */
-    public void unregisterFunction(String name) {
-        this.toolCallbacks.remove(name);
+    public ModelHandle getModelHandle() {
+        return modelHandle;
     }
 
     @Override
@@ -140,7 +134,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 // Use tool calling engine
                 ToolCallingEngine toolEngine = new ToolCallingEngine(
                         llmService,
-                        modelName,
+                        modelHandle,
                         enabledCallbacks
                 );
                 return toolEngine.executeToolCalling(
@@ -199,7 +193,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
             AtomicReference<Exception> error = new AtomicReference<>();
 
             try {
-                llmService.generateStreaming(modelName, messages, samplerConfig, token -> {
+                llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, token -> {
                     if (stopped.get()) {
                         return; // Already stopped
                     }
@@ -258,7 +252,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         StringBuilder result = new StringBuilder();
         StopSequenceDetector detector = new StopSequenceDetector(config.stopSequences());
 
-        llmService.generateStreaming(modelName, messages, samplerConfig, token -> {
+        llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, token -> {
             result.append(token);
 
             // Check for stop sequences

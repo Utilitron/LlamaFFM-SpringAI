@@ -1,6 +1,7 @@
 package ffm.llama.spring;
 
 import ffm.llama.service.LlmService;
+import ffm.llama.spring.utils.ModelHandle;
 import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.*;
@@ -14,46 +15,84 @@ import java.util.stream.IntStream;
 public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
 
     private final LlmService llmService;
-    private final String defaultModelPath;
-    private final int dimensions;
+    private final ModelHandle modelHandle;
+    private final LlamaFFMEmbeddingOptions defaultOptions;
 
     /**
      * Create an embedding model
      *
      * @param llmService The underlying llama.cpp service
-     * @param modelPath Default model path
+     * @param modelPath Default model path (will be normalized to filename)
+     */
+    public LlamaFFMEmbeddingModel(LlmService llmService, String modelPath) {
+        this(llmService, modelPath, LlamaFFMEmbeddingOptions.builder().build());
+    }
+
+
+    /**
+     * Create an embedding model
+     *
+     * @param llmService The underlying llama.cpp service
+     * @param modelPath Default model path (will be normalized to filename)
      * @param dimensions Expected embedding dimensions
      */
     public LlamaFFMEmbeddingModel(LlmService llmService, String modelPath, int dimensions) {
+        this(llmService, modelPath, LlamaFFMEmbeddingOptions.builder().dimensions(dimensions).build());
+    }
+
+    /**
+     * Create an embedding model
+     *
+     * @param llmService The underlying llama.cpp service
+     * @param modelPath Default model path (will be normalized to filename)
+     * @param defaultOptions Default embedding options
+     */
+    public LlamaFFMEmbeddingModel(LlmService llmService, String modelPath, LlamaFFMEmbeddingOptions defaultOptions) {
         this.llmService = Objects.requireNonNull(llmService, "llmService must not be null");
-        this.defaultModelPath = Objects.requireNonNull(modelPath, "modelPath must not be null");
-        this.dimensions = dimensions;
+        this.modelHandle = ModelHandle.fromPath(Objects.requireNonNull(modelPath, "modelPath must not be null"));
+        this.defaultOptions = defaultOptions;
+    }
+
+    public LlamaFFMEmbeddingOptions getDefaultOptions() {
+        return this.defaultOptions;
+    }
+
+    /**
+     * Get the model identifier for this chat model.
+     *
+     * @return ModelHandle containing normalized model filename
+     */
+    public ModelHandle getModelHandle() {
+        return modelHandle;
     }
 
     @Override
     public EmbeddingResponse call(EmbeddingRequest request) {
-
         if (request == null || request.getInstructions() == null || request.getInstructions().isEmpty()) {
             throw new IllegalArgumentException("EmbeddingRequest must contain at least one input");
         }
 
-        EmbeddingOptions options = request.getOptions();
-
-        // Resolve model (allow override)
-        String effectiveModel = resolveModel(options);
+        // Merge request options with defaults (same pattern as ChatModel)
+        EmbeddingOptions mergedOptions = mergeOptions(request.getOptions());
 
         List<String> inputs = request.getInstructions();
 
         List<Embedding> embeddings = IntStream.range(0, inputs.size())
-                .mapToObj(i -> embedText(inputs.get(i), i, effectiveModel))
+                .mapToObj(i -> embedText(inputs.get(i), i, modelHandle, mergedOptions))
                 .toList();
 
         // Metadata
         Map<String, Object> metadataMap = new HashMap<>();
-        metadataMap.put("dimensions", dimensions);
+        metadataMap.put("dimensions", mergedOptions.getDimensions() != null ? mergedOptions.getDimensions() : -1);
         metadataMap.put("input_count", inputs.size());
 
-        EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata(effectiveModel, new EmptyUsage(), metadataMap);
+        if (mergedOptions instanceof LlamaFFMEmbeddingOptions llamaFFMEmbeddingOptions) {
+            metadataMap.put("pooling_type", llamaFFMEmbeddingOptions.getPoolingType());
+            metadataMap.put("context_size", llamaFFMEmbeddingOptions.getContextSize());
+        }
+
+        // Use model filename in metadata
+        EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata(modelHandle.getFileName(), new EmptyUsage(), metadataMap);
 
         return new EmbeddingResponse(embeddings, metadata);
     }
@@ -64,51 +103,56 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             throw new IllegalArgumentException("Document or text is null");
         }
 
-        return llmService.embed(defaultModelPath, document.getText());
+        return llmService.embed(modelHandle.getFileName(), document.getText());
     }
 
     /**
      * Embed a single text string
      */
-    private Embedding embedText(String text, int index, String modelPath) {
+    private Embedding embedText(String text, int index, ModelHandle modelHandle, EmbeddingOptions options) {
         try {
-            float[] vector = llmService.embed(modelPath, text);
+            // TODO: extend LlmService.embed to accept EmbeddingOptions (pooling, context size)
+            float[] vector = llmService.embed(modelHandle.getFileName(), text);
 
-            validateDimensions(vector);
+            validateDimensions(vector, options);
 
             return new Embedding(vector, index);
 
         } catch (Exception e) {
-            throw new RuntimeException(
-                    "Failed to embed text: " + preview(text),
-                    e
-            );
+            throw new RuntimeException("Failed to embed text: " + preview(text), e);
         }
     }
 
     /**
-     * Resolve model path from options or fallback
+     * Merge prompt options with defaults
      */
-    private String resolveModel(EmbeddingOptions options) {
-        if (options != null && options.getModel() != null && !options.getModel().isBlank()) {
-            return options.getModel();
+    private EmbeddingOptions mergeOptions(EmbeddingOptions promptOptions) {
+        if (promptOptions == null) {
+            return defaultOptions;
         }
-        return defaultModelPath;
+
+        // If prompt has LlamaChatOptions, use it directly
+        if (promptOptions instanceof LlamaFFMEmbeddingOptions) {
+            return promptOptions;
+        }
+
+        // Otherwise merge generic ChatOptions with our defaults
+        return LlamaFFMEmbeddingOptions.fromGeneric(promptOptions, defaultOptions);
     }
 
     /**
      * Validate embedding dimensions
      */
-    private void validateDimensions(float[] vector) {
+    private void validateDimensions(float[] vector, EmbeddingOptions options) {
         if (vector == null) {
             throw new IllegalStateException("Embedding vector is null");
         }
 
-        if (vector.length != dimensions) {
-            throw new IllegalStateException(
-                    String.format("Expected %d dimensions, got %d", dimensions, vector.length)
-            );
+        int expectedDims = options.getDimensions() != null ? options.getDimensions() : -1;
+        if (expectedDims > 0 && vector.length != expectedDims) {
+            throw new IllegalStateException(String.format("Expected %d dimensions but got %d. Check model and pooling type.", expectedDims, vector.length));
         }
+
     }
 
     /**
@@ -127,24 +171,8 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             throw new IllegalArgumentException("Documents list is empty");
         }
 
-        List<String> texts = documents.stream()
-                .map(Document::getText)
-                .toList();
-
+        List<String> texts = documents.stream().map(Document::getText).toList();
         return call(new EmbeddingRequest(texts, null));
     }
 
-    /**
-     * Get embedding dimensions for this model
-     */
-    public int getDimensions() {
-        return dimensions;
-    }
-
-    /**
-     * Get default model path
-     */
-    public String getModelPath() {
-        return defaultModelPath;
-    }
 }

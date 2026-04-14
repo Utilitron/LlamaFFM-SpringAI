@@ -2,12 +2,11 @@ package ffm.llama.spring.toolcalls;
 
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
-import ffm.llama.service.LlmService.LlmMessage;
-import ffm.llama.service.LlmService.ChatMessage;
-import ffm.llama.service.LlmService.ChatMessageWithTools;
-
+import ffm.llama.message.*;
 import ffm.llama.spring.MessageTranslator;
+import ffm.llama.spring.utils.ModelHandle;
 import ffm.llama.spring.toolcalls.parsers.*;
+
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
@@ -18,7 +17,6 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 
-import java.nio.file.Paths;
 import java.util.*;
 
 import static ffm.llama.spring.utils.JsonUtil.formatToolsAsJson;
@@ -32,22 +30,34 @@ public class ToolCallingEngine {
     private static final int MAX_ITERATIONS = 10;
 
     private final LlmService llmService;
-    private final String modelName;
+    private final ModelHandle modelHandle;
     private final Map<String, ToolCallback> toolCallbacks;
     private final String templateName;
+    private final ToolCallParser parser;
 
-    public ToolCallingEngine(LlmService llmService, String modelPath, Map<String, ToolCallback> toolCallbacks) {
+    /**
+     * Create a tool calling engine.
+     *
+     * @param llmService    The underlying llama.cpp service
+     * @param modelHandle   Type-safe model identifier
+     * @param toolCallbacks Map of available tool callbacks
+     */
+    public ToolCallingEngine(LlmService llmService, ModelHandle modelHandle, Map<String, ToolCallback> toolCallbacks) {
         this.llmService = llmService;
-        this.modelName = Paths.get(modelPath).getFileName().toString();
+        this.modelHandle = modelHandle;
         this.toolCallbacks = toolCallbacks;
 
-        this.templateName = llmService.getModelInfo(Paths.get(modelName).getFileName().toString()).templateName();
+        // Get template name from model info
+        this.templateName = llmService.getModelInfo(modelHandle.getFileName()).templateName();
+
+        // Get parser for template
+        this.parser = getParserForTemplate(templateName);
     }
 
     /**
      * Get the template strategy for this model
      */
-    private ToolCallParser getToolCallParser() {
+    private ToolCallParser getParserForTemplate(String templateName) {
         return switch (templateName.toLowerCase()) {
             case "llama3" -> new Llama3Parser();
             case "mistral-v3", "mistral-v7", "mistral-v3-tekken", "mistral-v7-tekken" -> new MistralParser();
@@ -60,9 +70,9 @@ public class ToolCallingEngine {
     /**
      * Execute tool calling workflow with template-aware tool injection
      *
-     * @param messages Initial conversation messages
-     * @param samplerConfig Sampling configuration
-     * @param options Chat options (must be ToolCallingChatOptions)
+     * @param messages       Initial conversation messages
+     * @param samplerConfig  Sampling configuration
+     * @param options        Chat options (must be ToolCallingChatOptions)
      * @param toolContextMap Context map to pass to tool callbacks
      * @return Final ChatResponse after tool execution
      */
@@ -89,10 +99,7 @@ public class ToolCallingEngine {
             iteration++;
 
             // Generate response
-            String assistantResponse = llmService.generate(Paths.get(modelName).getFileName().toString(), conversationHistory, samplerConfig);
-
-            // Get template-specific strategy
-            ToolCallParser parser = getToolCallParser();
+            String assistantResponse = llmService.generate(modelHandle.getFileName(), conversationHistory, samplerConfig);
 
             // Parse tool calls
             List<ToolCall> toolCalls = parser.parseToolCalls(assistantResponse);
@@ -102,8 +109,7 @@ public class ToolCallingEngine {
             }
 
             // Add assistant message with tool call intent
-            conversationHistory.add(new ChatMessage("assistant", assistantResponse));
-            //conversationHistory.add(new ChatMessage("assistant", strategy.cleanResponse(assistantResponse)));
+            conversationHistory.add(new ChatMessage(MessageRole.ASSISTANT, assistantResponse));
 
             // Build the ToolContext from the Map
             ToolContext toolContext = new ToolContext(toolContextMap);
@@ -127,13 +133,13 @@ public class ToolCallingEngine {
     private void injectToolsInterface(List<LlmMessage> history, String toolsJson) {
         for (int i = 0; i < history.size(); i++) {
             LlmMessage m = history.get(i);
-            if ("system".equals(m.role())) {
+            if (m.role() == MessageRole.SYSTEM) {
                 history.set(i, new ChatMessageWithTools(m.role(), m.content(), toolsJson));
                 return;
             }
         }
         // Fallback: prepend a system message if none exists
-        history.addFirst(new ChatMessageWithTools("system", "You are a helpful assistant with tools.", toolsJson));
+        history.addFirst(new ChatMessageWithTools(MessageRole.SYSTEM, "You are a helpful assistant with tools.", toolsJson));
     }
 
     /**
@@ -166,21 +172,17 @@ public class ToolCallingEngine {
      * Command-R template strategy (Cohere)
      * Uses special action syntax
      * /
-    static class CommandR cleaner implements ToolCallParser {
+     static class CommandR cleaner implements ToolCallParser {
 
-        public String cleanResponse(String response) {
-            // Remove all special Command-R tags
-            String cleaned = response.replaceAll("<\\|START_THINKING\\|>.*?<\\|END_THINKING\\|>", "");
-            cleaned = cleaned.replaceAll("<\\|START_ACTION\\|>.*?<\\|END_ACTION\\|>", "");
-            cleaned = cleaned.replaceAll("<\\|START_RESPONSE\\|>|</?\\|START_RESPONSE\\|>", "");
-            cleaned = cleaned.replaceAll("<\\|END_RESPONSE\\|>", "");
-            cleaned = cleaned.replaceAll("<\\|END_OF_TURN_TOKEN\\|>", "");
-            cleaned = cleaned.replaceAll("<\\|START_OF_TURN_TOKEN\\|><\\|CHATBOT_TOKEN\\|>", "");
-            return cleaned.trim();
-        }    }
-*/
-
-    /**
-     * Helpers
+     public String cleanResponse(String response) {
+     // Remove all special Command-R tags
+     String cleaned = response.replaceAll("<\\|START_THINKING\\|>.*?<\\|END_THINKING\\|>", "");
+     cleaned = cleaned.replaceAll("<\\|START_ACTION\\|>.*?<\\|END_ACTION\\|>", "");
+     cleaned = cleaned.replaceAll("<\\|START_RESPONSE\\|>|</?\\|START_RESPONSE\\|>", "");
+     cleaned = cleaned.replaceAll("<\\|END_RESPONSE\\|>", "");
+     cleaned = cleaned.replaceAll("<\\|END_OF_TURN_TOKEN\\|>", "");
+     cleaned = cleaned.replaceAll("<\\|START_OF_TURN_TOKEN\\|><\\|CHATBOT_TOKEN\\|>", "");
+     return cleaned.trim();
+     }    }
      */
 }

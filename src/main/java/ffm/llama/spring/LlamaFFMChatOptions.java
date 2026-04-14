@@ -48,6 +48,16 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     }
 
     @Override
+    public Integer getMaxTokens() {
+        return maxTokens;
+    }
+
+    @Override
+    public List<String> getStopSequences() {
+        return stopSequences;
+    }
+
+    @Override
     public String getModel() {
         return model;
     }
@@ -58,21 +68,11 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     }
 
     @Override
-    public Integer getMaxTokens() {
-        return maxTokens;
-    }
-
-    @Override
     public Double getPresencePenalty() {
         return 0.0;
     }
 
-    @Override
-    public List<String> getStopSequences() {
-        return stopSequences;
-    }
-
-    // --- ToolCallingChatOptions methods
+    //  ToolCallingChatOptions methods
 
     @Override
     public Set<String> getToolNames() {
@@ -115,6 +115,24 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         this.internalToolExecutionEnabled = internalToolExecutionEnabled;
     }
 
+    // llama.cpp-specific methods
+
+    public Integer getTopK() {
+        return topK;
+    }
+
+    public Float getMinP() {
+        return minP;
+    }
+
+    public boolean isGreedy() {
+        return greedy;
+    }
+
+    public Integer getSeed() {
+        return seed;
+    }
+
     @Override
     public ChatOptions copy() {
         return builder()
@@ -131,24 +149,6 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
                 .greedy(this.greedy)
                 .seed(this.seed)
                 .build();
-    }
-
-    // llama.cpp-specific getters
-
-    public Integer getTopK() {
-        return topK;
-    }
-
-    public Float getMinP() {
-        return minP;
-    }
-
-    public boolean isGreedy() {
-        return greedy;
-    }
-
-    public Integer getSeed() {
-        return seed;
     }
 
     /**
@@ -202,7 +202,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     }
 
     /**
-     * Builder for LlamaChatOptions
+     * Builder for LlamaFFMChatOptions
      */
     public static Builder builder() {
         return new Builder();
@@ -284,7 +284,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     @Override
     public String toString() {
         return String.format(
-                "LlamaChatOptions[temp=%.2f, topP=%.2f, topK=%d, minP=%.3f, greedy=%s, maxTokens=%s, stops=%s]",
+                "LlamaFFMChatOptions[temp=%.2f, topP=%.2f, topK=%d, minP=%.3f, greedy=%s, maxTokens=%s, stops=%s]",
                 temperature != null ? temperature : 0.0,
                 topP != null ? topP : 0.0,
                 topK != null ? topK : 0,

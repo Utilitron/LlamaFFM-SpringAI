@@ -1,6 +1,6 @@
 package ffm.llama.spring.toolcalls.parsers;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import ffm.llama.spring.toolcalls.ToolCall;
 
 import java.util.ArrayList;
@@ -34,7 +34,7 @@ public class ChatMLParser implements ToolCallParser {
             if (json == null || jsonStart + json.length() > closingTag) { lastIdx = tagEnd; continue; }
             try {
                 JsonNode node = objectMapper.readTree(json);
-                calls.add(new ToolCall(node.get("name").asText(), node.get("arguments").toString()));
+                calls.add(new ToolCall(node.get("name").asString(), node.get("arguments").toString()));
             } catch (Exception exception) {
                 System.err.println("Invalid ChatML tool call JSON: " + exception.getMessage());
             }
@@ -49,7 +49,7 @@ public class ChatMLParser implements ToolCallParser {
             String json = codeMatcher.group(1).trim();
             try {
                 JsonNode node = objectMapper.readTree(json);
-                calls.add(new ToolCall(node.get("name").asText(), node.get("arguments").toString()));
+                calls.add(new ToolCall(node.get("name").asString(), node.get("arguments").toString()));
             } catch (Exception exception) {
                 System.err.println("Invalid JSON code block tool call: " + exception.getMessage());
             }

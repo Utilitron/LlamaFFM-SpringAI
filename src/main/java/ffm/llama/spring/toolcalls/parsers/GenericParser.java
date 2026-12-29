@@ -1,6 +1,6 @@
 package ffm.llama.spring.toolcalls.parsers;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import ffm.llama.spring.toolcalls.ToolCall;
 
 import java.util.ArrayList;
@@ -41,7 +41,7 @@ public class GenericParser implements ToolCallParser {
             }
             try {
                 JsonNode node = objectMapper.readTree(json);
-                calls.add(new ToolCall(node.get("name").asText(), node.get("arguments").toString()));
+                calls.add(new ToolCall(node.get("name").asString(), node.get("arguments").toString()));
             } catch (Exception exception) {
                 System.out.println("Invalid generic tool call JSON: " + exception.getMessage());
             }

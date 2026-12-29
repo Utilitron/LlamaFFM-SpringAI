@@ -13,14 +13,13 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.StreamingChatModel;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -30,7 +29,7 @@ import java.util.function.Consumer;
  * Supports:
  * - Standard chat completion
  * - Streaming responses
- * - Tool/function calling (Llama 3.1+ format)
+ * - Tool/function calling: returns the model's tool calls, which ChatClient executes
  * - Stop sequences
  * - Temperature, top-p, top-k, min-p sampling
  */
@@ -39,7 +38,6 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     private final LlmService llmService;
     private final ModelHandle modelHandle;
     private final LlamaFFMChatOptions defaultOptions;
-    private final Map<String, ToolCallback> toolCallbacks;
 
     /**
      * Create a chat model with defaults
@@ -48,7 +46,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
      * @param modelPath Path to the loaded model
      */
     public LlamaFFMChatModel(LlmService llmService, String modelPath) {
-        this(llmService, modelPath, LlamaFFMChatOptions.builder().build(), new HashMap<>());
+        this(llmService, modelPath, LlamaFFMChatOptions.builder().build());
     }
 
     /**
@@ -59,26 +57,13 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
      * @param defaultOptions Default chat options
      */
     public LlamaFFMChatModel(LlmService llmService, String modelPath, LlamaFFMChatOptions defaultOptions) {
-        this(llmService, modelPath, defaultOptions, new HashMap<>());
-    }
-
-    /**
-     * Create a chat model with tool callbacks
-     *
-     * @param llmService The underlying llama.cpp service
-     * @param modelPath Path to the loaded model
-     * @param defaultOptions Default chat options
-     * @param toolCallbacks Registered tool callbacks for tool calling
-     */
-    public LlamaFFMChatModel(LlmService llmService, String modelPath, LlamaFFMChatOptions defaultOptions, Map<String, ToolCallback> toolCallbacks) {
         this.llmService = llmService;
         this.modelHandle = ModelHandle.fromPath(modelPath);
         this.defaultOptions = defaultOptions;
-        this.toolCallbacks = toolCallbacks != null ? toolCallbacks : new HashMap<>();
     }
 
     @Override
-    public LlamaFFMChatOptions getDefaultOptions() {
+    public LlamaFFMChatOptions getOptions() {
         return this.defaultOptions;
     }
 
@@ -94,7 +79,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     @Override
     public ChatResponse call(Prompt prompt) {
         // Merge options: prompt options override defaults
-        ChatOptions options = mergeOptions(prompt.getOptions());
+        LlamaFFMChatOptions options = mergeOptions(prompt.getOptions());
 
         // Translate Spring AI messages to LlmService format
         List<LlmMessage> messages = MessageTranslator.translate(prompt.getInstructions());
@@ -102,52 +87,16 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map ChatOptions to SamplerConfig
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
-        // Check if tool calling is requested
-        if (options instanceof ToolCallingChatOptions toolOptions) {
-            Set<String> toolNames = toolOptions.getToolNames();
-            List<ToolCallback> promptToolCallbacks = toolOptions.getToolCallbacks();
+        GenerationConfig genConfig = new GenerationConfig(options);
 
-            // Merge tool callbacks: default callbacks + prompt callbacks
-            Map<String, ToolCallback> mergedCallbacks = new HashMap<>(this.toolCallbacks);
-            if (promptToolCallbacks != null) {
-                for (ToolCallback callback : promptToolCallbacks) {
-                    mergedCallbacks.put(callback.getToolDefinition().name(), callback);
-                }
-            }
-
-            // Filter to only enabled tools
-            Map<String, ToolCallback> enabledCallbacks = new HashMap<>();
-            if (toolNames != null && !toolNames.isEmpty()) {
-                for (String toolName : toolNames) {
-                    ToolCallback callback = mergedCallbacks.get(toolName);
-                    if (callback != null) {
-                        enabledCallbacks.put(toolName, callback);
-                    }
-                }
-            } else if (!mergedCallbacks.isEmpty()) {
-                // No specific tools requested - enable all available
-                enabledCallbacks = mergedCallbacks;
-            }
-
-            // Only proceed with tool calling if we have enabled callbacks
-            if (!enabledCallbacks.isEmpty() && ToolCallingChatOptions.isInternalToolExecutionEnabled(options)) {
-                // Use tool calling engine
-                ToolCallingEngine toolEngine = new ToolCallingEngine(
-                        llmService,
-                        modelHandle,
-                        enabledCallbacks
-                );
-                return toolEngine.executeToolCalling(
-                        messages,
-                        samplerConfig,
-                        options,
-                        toolOptions.getToolContext()
-                );
-            }
+        // With tools, describe them to the model and return any calls it makes
+        if (hasTools(options)) {
+            ToolCallingEngine toolEngine = new ToolCallingEngine(llmService, modelHandle, callbacksByName(options));
+            String output = generateWithStopSequences(toolEngine.withToolDefinitions(messages), samplerConfig, genConfig);
+            return new ChatResponse(List.of(new Generation(toolEngine.toAssistantMessage(output))));
         }
 
         // Standard generation without tools
-        GenerationConfig genConfig = new GenerationConfig(options);
         String content = generateWithStopSequences(messages, samplerConfig, genConfig);
 
         // Wrap in Spring AI response
@@ -158,24 +107,11 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     @Override
     public Flux<ChatResponse> stream(Prompt prompt) {
         // Merge options
-        ChatOptions options = mergeOptions(prompt.getOptions());
+        LlamaFFMChatOptions options = mergeOptions(prompt.getOptions());
 
-        // Check for tool calling - not supported in streaming mode
-        if (options instanceof ToolCallingChatOptions toolOptions) {
-            Set<String> toolNames = toolOptions.getToolNames();
-            List<ToolCallback> promptToolCallbacks = toolOptions.getToolCallbacks();
-
-            // Check if tools are actually enabled
-            boolean hasTools = (toolNames != null && !toolNames.isEmpty()) ||
-                    (promptToolCallbacks != null && !promptToolCallbacks.isEmpty()) ||
-                    !this.toolCallbacks.isEmpty();
-
-            if (hasTools && ToolCallingChatOptions.isInternalToolExecutionEnabled(options)) {
-                return Flux.error(new UnsupportedOperationException(
-                        "Tool calling is not supported in streaming mode. " +
-                                "Use call() instead for tool-enabled requests."
-                ));
-            }
+        // A tool call is only recognizable once complete, so send tool-enabled responses in one piece
+        if (hasTools(options)) {
+            return Mono.fromCallable(() -> call(prompt)).flux();
         }
 
         // Translate messages
@@ -221,6 +157,18 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 sink.error(e);
             }
         });
+    }
+
+    private static boolean hasTools(LlamaFFMChatOptions options) {
+        return options.getToolCallbacks() != null && !options.getToolCallbacks().isEmpty();
+    }
+
+    private static Map<String, ToolCallback> callbacksByName(LlamaFFMChatOptions options) {
+        Map<String, ToolCallback> callbacks = new LinkedHashMap<>();
+        for (ToolCallback callback : options.getToolCallbacks()) {
+            callbacks.put(callback.getToolDefinition().name(), callback);
+        }
+        return callbacks;
     }
 
     /**
@@ -296,14 +244,14 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     /**
      * Merge prompt options with defaults
      */
-    private ChatOptions mergeOptions(ChatOptions promptOptions) {
+    private LlamaFFMChatOptions mergeOptions(ChatOptions promptOptions) {
         if (promptOptions == null) {
             return defaultOptions;
         }
 
         // If prompt has LlamaChatOptions, use it directly
-        if (promptOptions instanceof LlamaFFMChatOptions) {
-            return promptOptions;
+        if (promptOptions instanceof LlamaFFMChatOptions llamaOptions) {
+            return llamaOptions;
         }
 
         // Otherwise merge generic ChatOptions with our defaults

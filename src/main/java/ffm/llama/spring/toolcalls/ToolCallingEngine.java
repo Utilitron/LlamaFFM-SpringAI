@@ -1,6 +1,5 @@
 package ffm.llama.spring.toolcalls;
 
-import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
 import ffm.llama.message.*;
 import ffm.llama.spring.MessageTranslator;
@@ -18,6 +17,7 @@ import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.*;
+import java.util.function.Function;
 
 import static ffm.llama.spring.utils.JsonUtil.formatToolsAsJson;
 
@@ -29,8 +29,6 @@ public class ToolCallingEngine {
 
     private static final int MAX_ITERATIONS = 10;
 
-    private final LlmService llmService;
-    private final ModelHandle modelHandle;
     private final Map<String, ToolCallback> toolCallbacks;
     private final String templateName;
     private final ToolCallParser parser;
@@ -43,8 +41,6 @@ public class ToolCallingEngine {
      * @param toolCallbacks Map of available tool callbacks
      */
     public ToolCallingEngine(LlmService llmService, ModelHandle modelHandle, Map<String, ToolCallback> toolCallbacks) {
-        this.llmService = llmService;
-        this.modelHandle = modelHandle;
         this.toolCallbacks = toolCallbacks;
 
         // Get template name from model info
@@ -71,14 +67,14 @@ public class ToolCallingEngine {
      * Execute tool calling workflow with template-aware tool injection
      *
      * @param messages       Initial conversation messages
-     * @param samplerConfig  Sampling configuration
+     * @param generator      Generates the reply to a conversation, applying the sampling, token and stop settings
      * @param options        Chat options (must be ToolCallingChatOptions)
      * @param toolContextMap Context map to pass to tool callbacks
      * @return Final ChatResponse after tool execution
      */
     public ChatResponse executeToolCalling(
             List<LlmMessage> messages,
-            LlamaSampler.SamplerConfig samplerConfig,
+            Function<List<LlmMessage>, String> generator,
             ChatOptions options,
             Map<String, Object> toolContextMap) {
 
@@ -99,7 +95,7 @@ public class ToolCallingEngine {
             iteration++;
 
             // Generate response
-            String assistantResponse = llmService.generate(modelHandle.getFileName(), conversationHistory, samplerConfig);
+            String assistantResponse = generator.apply(conversationHistory);
 
             // Parse tool calls
             List<ToolCall> toolCalls = parser.parseToolCalls(assistantResponse);

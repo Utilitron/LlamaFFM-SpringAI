@@ -165,7 +165,7 @@ public class LlamaFFMEmbeddingOptions implements EmbeddingOptions {
                 dimensions != null ? dimensions : -1,
                 poolingType != null ? poolingType : -1,
                 contextSize != null ? contextSize : -1,
-                truncate != null ? truncate : true,
+                truncate != null ? truncate : false,
                 batchSize != null ? batchSize : 512
         );
     }

@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -124,30 +125,11 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         GenerationConfig genConfig = new GenerationConfig(options);
 
         return Flux.create(sink -> {
-            StringBuilder buffer = new StringBuilder();
-            AtomicInteger tokenCount = new AtomicInteger();
-
             try {
-                generateUntilStopped(messages, samplerConfig, token -> {
-                    // End native generation when the subscriber cancels
-                    if (sink.isCancelled()) {
-                        throw new StopGenerationException();
-                    }
-
-                    buffer.append(token);
-
-                    // Check stop sequences
-                    if (shouldStop(buffer.toString(), genConfig.stopSequences())) {
-                        throw new StopGenerationException();
-                    }
-
-                    // Emit token as ChatResponse
-                    Generation generation = new Generation(new AssistantMessage(token));
-                    ChatResponse response = new ChatResponse(List.of(generation));
-                    sink.next(response);
-
-                    if (genConfig.limitReached(tokenCount.incrementAndGet())) {
-                        throw new StopGenerationException();
+                generateText(messages, samplerConfig, genConfig, sink::isCancelled, text -> {
+                    // Empty while a character or a possible stop sequence is incomplete
+                    if (!text.isEmpty()) {
+                        sink.next(new ChatResponse(List.of(new Generation(new AssistantMessage(text)))));
                     }
                 });
 
@@ -172,22 +154,6 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     }
 
     /**
-     * Check if buffer ends with any stop sequence
-     */
-    private boolean shouldStop(String buffer, List<String> stopSequences) {
-        if (stopSequences == null || stopSequences.isEmpty()) {
-            return false;
-        }
-
-        for (String stop : stopSequences) {
-            if (buffer.endsWith(stop)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Generate text with stop sequence support
      */
     private String generateWithStopSequences(
@@ -196,28 +162,37 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
             GenerationConfig config) {
 
         StringBuilder result = new StringBuilder();
-        StopSequenceDetector detector = new StopSequenceDetector(config.stopSequences());
+        generateText(messages, samplerConfig, config, () -> false, result::append);
+        return result.toString();
+    }
+
+    /**
+     * Generate text up to the first stop sequence, the token limit, or cancellation
+     */
+    private void generateText(
+            List<LlmMessage> messages,
+            LlamaSampler.SamplerConfig samplerConfig,
+            GenerationConfig config,
+            BooleanSupplier cancelled,
+            Consumer<String> output) {
+
+        StopSequenceFilter filter = new StopSequenceFilter(config.stopSequences());
         AtomicInteger tokenCount = new AtomicInteger();
 
         generateUntilStopped(messages, samplerConfig, token -> {
-            result.append(token);
-
-            // Check for stop sequences
-            if (detector.shouldStop(result.toString())) {
-                // Remove the stop sequence from result
-                String stopped = detector.removeStopSequence(result.toString());
-                result.setLength(0);
-                result.append(stopped);
-                throw new StopGenerationException(); // Signal to stop
+            if (cancelled.getAsBoolean()) {
+                throw new StopGenerationException();
             }
 
+            output.accept(filter.accept(token));
+
             // The callback runs once per token
-            if (config.limitReached(tokenCount.incrementAndGet())) {
+            if (filter.isStopped() || config.limitReached(tokenCount.incrementAndGet())) {
                 throw new StopGenerationException();
             }
         });
 
-        return result.toString();
+        output.accept(filter.finish());
     }
 
     /**
@@ -278,39 +253,6 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
         boolean limitReached(int tokenCount) {
             return maxTokens != null && tokenCount >= maxTokens;
-        }
-    }
-
-    /**
-     * Detects stop sequences in streaming output
-     */
-    private static class StopSequenceDetector {
-        private final List<String> stopSequences;
-
-        StopSequenceDetector(List<String> stopSequences) {
-            this.stopSequences = stopSequences != null ? stopSequences : List.of();
-        }
-
-        boolean shouldStop(String buffer) {
-            if (stopSequences.isEmpty()) {
-                return false;
-            }
-
-            for (String stop : stopSequences) {
-                if (buffer.endsWith(stop)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        String removeStopSequence(String buffer) {
-            for (String stop : stopSequences) {
-                if (buffer.endsWith(stop)) {
-                    return buffer.substring(0, buffer.length() - stop.length());
-                }
-            }
-            return buffer;
         }
     }
 }

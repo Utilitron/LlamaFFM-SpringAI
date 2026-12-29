@@ -224,12 +224,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
             return defaultOptions;
         }
 
-        // If prompt has LlamaChatOptions, use it directly
-        if (promptOptions instanceof LlamaFFMChatOptions llamaOptions) {
-            return llamaOptions;
-        }
-
-        // Otherwise merge generic ChatOptions with our defaults
+        // Prompt options override the defaults, which fill in whatever the prompt leaves unset
         return LlamaFFMChatOptions.fromGeneric(promptOptions, defaultOptions);
     }
 

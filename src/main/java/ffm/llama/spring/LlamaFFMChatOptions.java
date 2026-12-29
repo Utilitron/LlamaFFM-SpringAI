@@ -51,7 +51,16 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
      */
     public static LlamaFFMChatOptions fromGeneric(ChatOptions generic, @Nullable LlamaFFMChatOptions defaults) {
         Builder builder = defaults != null ? defaults.mutate() : builder();
-        return copyStandard(generic, builder).build();
+        copyStandard(generic, builder);
+        if (generic instanceof LlamaFFMChatOptions llama) {
+            if (llama.minP != null) builder.minP(llama.minP);
+            if (llama.seed != null) builder.seed(llama.seed);
+            // Other sampling settings in the prompt replace a greedy default
+            boolean setsSampling = llama.getTemperature() != null || llama.getTopK() != null || llama.getTopP() != null
+                    || llama.minP != null || llama.seed != null;
+            if (llama.greedy || setsSampling) builder.greedy(llama.greedy);
+        }
+        return builder.build();
     }
 
     /**
@@ -67,8 +76,8 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
         if (from.getTopK() != null) to.topK(from.getTopK());
         if (from.getTopP() != null) to.topP(from.getTopP());
         if (from instanceof ToolCallingChatOptions tools) {
-            if (tools.getToolCallbacks() != null) to.toolCallbacks(tools.getToolCallbacks());
-            if (tools.getToolContext() != null) to.toolContext(tools.getToolContext());
+            if (tools.getToolCallbacks() != null && !tools.getToolCallbacks().isEmpty()) to.toolCallbacks(tools.getToolCallbacks());
+            if (tools.getToolContext() != null && !tools.getToolContext().isEmpty()) to.toolContext(tools.getToolContext());
         }
         return to;
     }

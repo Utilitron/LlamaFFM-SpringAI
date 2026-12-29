@@ -146,6 +146,13 @@ class LlamaFFMChatModelTest {
     }
 
     @Test
+    @DisplayName("Should remove Command-R's response markers")
+    void shouldRemoveResponseMarkers() {
+        replies.add(List.of("<|START_RESPONSE|>", "hi", "<|END_RESPONSE|>"));
+        assertEquals("hi", model.call(new Prompt("hi")).getResult().getOutput().getText());
+    }
+
+    @Test
     @DisplayName("Should pass on errors that are not a stop")
     void shouldPropagateErrors() {
         assertThrows(RuntimeException.class, () -> model.call(new Prompt("hi")));

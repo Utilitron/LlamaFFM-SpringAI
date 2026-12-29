@@ -23,7 +23,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     private Set<String> toolNames = new HashSet<>();
     private List<ToolCallback> toolCallbacks = new ArrayList<>();
     private Map<String, Object> toolContext = new HashMap<>();
-    private Boolean internalToolExecutionEnabled = true;
+    private Boolean internalToolExecutionEnabled; // null = enabled
 
     // llama.cpp-specific fields
     private Integer topK;
@@ -206,7 +206,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         } else if (defaults != null) {
             builder.toolContext(defaults.toolContext);
         }
-        if (tools != null) {
+        if (tools != null && tools.getInternalToolExecutionEnabled() != null) {
             builder.internalToolExecutionEnabled(tools.getInternalToolExecutionEnabled());
         } else if (defaults != null) {
             builder.internalToolExecutionEnabled(defaults.internalToolExecutionEnabled);

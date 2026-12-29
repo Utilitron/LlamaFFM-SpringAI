@@ -1,7 +1,6 @@
 package ffm.llama.spring.utils;
 
 import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.ai.tool.ToolCallback;
@@ -15,22 +14,28 @@ public class JsonUtil {
     public static final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
-     * Read the JSON object or array that starts at the given position, ignoring any text after it
+     * Read consecutive JSON objects, ignoring any text after them.
+     * Commas, semicolons and list brackets between them are skipped, also when a bracket is missing.
      *
-     * @param start index of the value, or of whitespace before it
-     * @return the value, or null if there is no complete object or array there
+     * @param start index of the first object, or of whitespace or a bracket before it
      */
-    public static JsonNode readJson(String text, int start) {
-        try (JsonParser parser = objectMapper.getFactory().createParser(text.substring(start))) {
-            JsonToken token = parser.nextToken();
-            if (token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY) {
-                return parser.readValueAsTree();
+    public static List<JsonNode> readObjects(String text, int start) {
+        List<JsonNode> objects = new ArrayList<>();
+        int position = start;
+        while (true) {
+            while (position < text.length() && " \t\r\n,;[]".indexOf(text.charAt(position)) >= 0) position++;
+            if (position >= text.length() || text.charAt(position) != '{') return objects;
+
+            try (JsonParser parser = objectMapper.getFactory().createParser(text.substring(position))) {
+                parser.nextToken();
+                objects.add(parser.readValueAsTree());
+                position += (int) parser.currentLocation().getCharOffset();
+            } catch (Exception exception) {
+                String snippet = text.substring(position, Math.min(text.length(), position + 80)).replace('\n', ' ');
+                System.err.println("Invalid tool call JSON: " + snippet);
+                return objects;
             }
-        } catch (Exception exception) {
-            String snippet = text.substring(start, Math.min(text.length(), start + 80)).replace('\n', ' ');
-            System.err.println("Invalid tool call JSON: " + snippet);
         }
-        return null;
     }
 
     public static String formatToolsAsJson(Map<String, ToolCallback> callbacks) {

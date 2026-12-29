@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static ffm.llama.spring.utils.JsonUtil.readJson;
+import static ffm.llama.spring.utils.JsonUtil.readObjects;
 
 /**
  * Llama 3.1+: &lt;function=name&gt;{...}&lt;/function&gt;, or a bare JSON object
@@ -22,8 +22,8 @@ public class Llama3Parser implements ToolCallParser {
         List<ToolCall> calls = new ArrayList<>();
         Matcher tag = TAG.matcher(output);
         while (tag.find()) {
-            JsonNode arguments = readJson(output, tag.end());
-            if (arguments != null) calls.add(new ToolCall(tag.group(1).trim(), arguments.toString()));
+            List<JsonNode> arguments = readObjects(output, tag.end());
+            if (!arguments.isEmpty()) calls.add(new ToolCall(tag.group(1).trim(), arguments.getFirst().toString()));
         }
         return calls.isEmpty() ? ToolCallJson.bare(output) : calls;
     }

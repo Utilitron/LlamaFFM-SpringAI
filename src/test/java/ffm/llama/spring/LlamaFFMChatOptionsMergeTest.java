@@ -3,6 +3,7 @@ package ffm.llama.spring;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 
 import java.util.List;
 
@@ -35,5 +36,14 @@ class LlamaFFMChatOptionsMergeTest {
     @DisplayName("Should use topK from generic options")
     void shouldUseGenericTopK() {
         assertEquals(3, LlamaFFMChatOptions.fromGeneric(ChatOptions.builder().topK(3).build(), DEFAULTS).getTopK());
+    }
+
+    @Test
+    @DisplayName("Should keep a default that turns automatic tool execution off")
+    void shouldKeepToolExecutionDefault() {
+        LlamaFFMChatOptions defaults = LlamaFFMChatOptions.builder().internalToolExecutionEnabled(false).build();
+        LlamaFFMChatOptions merged = LlamaFFMChatOptions.fromGeneric(LlamaFFMChatOptions.builder().maxTokens(9).build(), defaults);
+        assertFalse(ToolCallingChatOptions.isInternalToolExecutionEnabled(merged));
+        assertTrue(ToolCallingChatOptions.isInternalToolExecutionEnabled(LlamaFFMChatOptions.builder().build()));
     }
 }

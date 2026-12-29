@@ -6,7 +6,7 @@ import ffm.llama.spring.toolcalls.ToolCall;
 import java.util.ArrayList;
 import java.util.List;
 
-import static ffm.llama.spring.utils.JsonUtil.readJson;
+import static ffm.llama.spring.utils.JsonUtil.readObjects;
 
 /**
  * Reads tool calls written as JSON objects with a name and arguments
@@ -16,42 +16,46 @@ final class ToolCallJson {
     private ToolCallJson() {}
 
     /**
-     * Read the calls in a JSON object or array. Llama models write "parameters" for the arguments.
+     * Read the calls that start at the given position, one or several, in a list or not
      */
-    static List<ToolCall> toCalls(JsonNode node) {
+    static List<ToolCall> readCalls(String output, int start) {
+        return readCalls(output, start, false);
+    }
+
+    /**
+     * Like {@link #readCalls}, for JSON without a marker that says it is a call.
+     * Without arguments it is more likely an answer in JSON.
+     */
+    static List<ToolCall> readUnmarkedCalls(String output, int start) {
+        return readCalls(output, start, true);
+    }
+
+    private static List<ToolCall> readCalls(String output, int start, boolean requireArguments) {
         List<ToolCall> calls = new ArrayList<>();
-        if (node == null) return calls;
-        if (node.isArray()) {
-            for (JsonNode element : node) calls.addAll(toCalls(element));
-            return calls;
-        }
-        JsonNode name = node.get("name");
-        if (name != null && name.isTextual()) {
-            calls.add(new ToolCall(name.asText(), argumentsOf(node)));
+        for (JsonNode node : readObjects(output, start)) {
+            // Command-R writes "tool_name"
+            JsonNode name = node.has("name") ? node.get("name") : node.get("tool_name");
+            // Llama and Command-R models write "parameters"
+            JsonNode arguments = node.has("arguments") ? node.get("arguments") : node.get("parameters");
+            if (name == null || !name.isTextual() || (requireArguments && arguments == null)) continue;
+            calls.add(new ToolCall(name.asText(), toJson(arguments)));
         }
         return calls;
     }
 
-    private static String argumentsOf(JsonNode call) {
-        JsonNode arguments = call.has("arguments") ? call.get("arguments") : call.get("parameters");
+    private static String toJson(JsonNode arguments) {
         if (arguments == null || arguments.isNull()) return "{}";
         // Some models write the arguments as a string that contains JSON
         return arguments.isTextual() ? arguments.asText() : arguments.toString();
     }
 
     /**
-     * Read a call from every pair of tags. The last closing tag may be missing.
+     * Read the calls after every opening tag. The closing tag may be missing.
      */
-    static List<ToolCall> betweenTags(String output, String open, String close) {
+    static List<ToolCall> afterTags(String output, String open) {
         List<ToolCall> calls = new ArrayList<>();
-        int start = output.indexOf(open);
-        while (start != -1) {
-            start += open.length();
-            int end = output.indexOf(close, start);
-            if (end == -1) end = output.length();
-            int json = output.indexOf('{', start);
-            if (json != -1 && json < end) calls.addAll(toCalls(readJson(output, json)));
-            start = output.indexOf(open, start);
+        for (int tag = output.indexOf(open); tag != -1; tag = output.indexOf(open, tag + 1)) {
+            calls.addAll(readCalls(output, tag + open.length()));
         }
         return calls;
     }
@@ -62,11 +66,6 @@ final class ToolCallJson {
     static List<ToolCall> bare(String output) {
         String text = output.replace("<|python_tag|>", "").strip();
         boolean isJson = text.startsWith("{") && text.endsWith("}") || text.startsWith("[") && text.endsWith("]");
-        if (!isJson) return List.of();
-        JsonNode node = readJson(text, 0);
-        JsonNode first = node != null && node.isArray() ? node.get(0) : node;
-        // Without arguments this is more likely an answer in JSON than a call
-        boolean isCall = first != null && (first.has("arguments") || first.has("parameters"));
-        return isCall ? toCalls(node) : List.of();
+        return isJson ? readUnmarkedCalls(text, 0) : List.of();
     }
 }

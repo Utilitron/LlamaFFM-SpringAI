@@ -7,24 +7,23 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static ffm.llama.spring.utils.JsonUtil.readJson;
-
 /**
  * ChatML (used by many models including Phi, Qwen, etc.)
  */
 public class ChatMLParser implements ToolCallParser {
 
-    private static final Pattern CODE_BLOCK = Pattern.compile("```json\\s*(?=[{\\[])");
+    // A Markdown code block, or a tag other than the one asked for: Qwen2.5-Coder writes <tools> or <response>
+    private static final Pattern WRAPPED_JSON = Pattern.compile("(?:```(?:json)?|<\\w+>)\\s*(?=[{\\[])");
 
     @Override
     public List<ToolCall> parseToolCalls(String output) {
-        List<ToolCall> calls = new ArrayList<>(ToolCallJson.betweenTags(output, "<tool_call>", "</tool_call>"));
+        List<ToolCall> calls = ToolCallJson.afterTags(output, "<tool_call>");
         if (!calls.isEmpty()) return calls;
 
-        // Then try Markdown JSON code blocks
-        Matcher codeBlock = CODE_BLOCK.matcher(output);
-        while (codeBlock.find()) {
-            calls.addAll(ToolCallJson.toCalls(readJson(output, codeBlock.end())));
+        calls = new ArrayList<>();
+        Matcher wrapped = WRAPPED_JSON.matcher(output);
+        while (wrapped.find()) {
+            calls.addAll(ToolCallJson.readUnmarkedCalls(output, wrapped.end()));
         }
         return calls.isEmpty() ? ToolCallJson.bare(output) : calls;
     }

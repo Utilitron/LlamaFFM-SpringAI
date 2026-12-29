@@ -11,7 +11,7 @@ public class GenericParser implements ToolCallParser {
 
     @Override
     public List<ToolCall> parseToolCalls(String output) {
-        List<ToolCall> calls = ToolCallJson.betweenTags(output, "<function_call>", "</function_call>");
+        List<ToolCall> calls = ToolCallJson.afterTags(output, "<function_call>");
         return calls.isEmpty() ? ToolCallJson.bare(output) : calls;
     }
 }

@@ -57,4 +57,27 @@ class ToolCallParserTest {
         assertEquals(List.of(new ToolCall("a", "{\"b\":1}")),
                 parser.parseToolCalls("<function_call>{\"name\": \"a\", \"arguments\": \"{\\\"b\\\":1}\"}</function_call>"));
     }
+
+    @Test
+    @DisplayName("ChatML: the wrong tags that Qwen2.5-Coder writes, and several calls in one pair of tags")
+    void shouldParseQwenVariants() {
+        ToolCallParser parser = new ChatMLParser();
+        List<ToolCall> two = List.of(EXPECTED.getFirst(), EXPECTED.getFirst());
+        assertEquals(EXPECTED, parser.parseToolCalls("<tools>\n" + CALL + "\n</tools>"));
+        assertEquals(two, parser.parseToolCalls("<response>\n" + CALL + "\n" + CALL + "\n</response>"));
+        assertEquals(two, parser.parseToolCalls("<tool_call>[" + CALL + ", " + CALL + "]</tool_call>"));
+        assertEquals(two, parser.parseToolCalls(CALL + "\n" + CALL));
+        assertEquals(List.of(), parser.parseToolCalls("<b>{\"name\": \"Erik\"}</b>"));
+    }
+
+    @Test
+    @DisplayName("Command-R: a list, a list closed with the wrong bracket, and no parameters")
+    void shouldParseCommandR() {
+        ToolCallParser parser = new CommandRParser();
+        String call = "{\"tool_call_id\": \"0\", \"tool_name\": \"get_time\", \"parameters\": {}}";
+        List<ToolCall> expected = List.of(new ToolCall("get_time", "{}"));
+        assertEquals(expected, parser.parseToolCalls("<|START_ACTION|>[" + call + "]<|END_ACTION|>"));
+        assertEquals(expected, parser.parseToolCalls("<|START_ACTION|>[" + call + "}<|END_RESPONSE|>"));
+        assertEquals(expected, parser.parseToolCalls("<|START_ACTION|>[{\"tool_name\": \"get_time\"}]<|END_ACTION|>"));
+    }
 }

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static ffm.llama.spring.utils.JsonUtil.readJson;
+import static ffm.llama.spring.utils.JsonUtil.readObjects;
 
 /**
  * Mistral v3/v7
@@ -29,11 +29,11 @@ public class MistralParser implements ToolCallParser {
             start += TAG.length();
             Matcher named = NAMED_CALL.matcher(output).region(start, output.length());
             if (named.lookingAt()) {
-                JsonNode arguments = readJson(output, named.end());
-                if (arguments != null) calls.add(new ToolCall(named.group(1), arguments.toString()));
+                List<JsonNode> arguments = readObjects(output, named.end());
+                if (!arguments.isEmpty()) calls.add(new ToolCall(named.group(1), arguments.getFirst().toString()));
             } else {
                 // [TOOL_CALLS][{"name": ..., "arguments": ...}]
-                calls.addAll(ToolCallJson.toCalls(readJson(output, start)));
+                calls.addAll(ToolCallJson.readCalls(output, start));
             }
             start = output.indexOf(TAG, start);
         }

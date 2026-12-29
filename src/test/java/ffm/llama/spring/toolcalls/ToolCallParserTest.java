@@ -53,6 +53,19 @@ class ToolCallParserTest {
     }
 
     @Test
+    @DisplayName("DeepSeek: the formats of R1 and V3.1, and plain JSON")
+    void shouldParseDeepSeek() {
+        ToolCallParser parser = new DeepSeekParser(TOOLS);
+        String begin = "<\uff5ctool\u2581call\u2581begin\uff5c>", sep = "<\uff5ctool\u2581sep\uff5c>", end = "<\uff5ctool\u2581call\u2581end\uff5c>";
+        String r1 = begin + "function" + sep + "get-weather\n```json\n" + NESTED + "\n```" + end;
+        assertEquals(EXPECTED, parser.parseToolCalls("<\uff5ctool\u2581calls\u2581begin\uff5c>" + r1));
+        assertEquals(List.of(EXPECTED.getFirst(), EXPECTED.getFirst()), parser.parseToolCalls(r1 + "\n" + r1));
+        assertEquals(EXPECTED, parser.parseToolCalls(begin + "get-weather" + sep + NESTED + end));
+        assertEquals(EXPECTED, parser.parseToolCalls(CALL));
+        assertEquals(List.of(), parser.parseToolCalls("{\"name\": \"Erik\"}"));
+    }
+
+    @Test
     @DisplayName("Thinking text is not searched for calls")
     void shouldIgnoreThinking() {
         assertEquals("\nHi", ToolCallingEngine.withoutThinking("<think>" + CALL + "</think>\nHi"));

@@ -59,6 +59,7 @@ public class ToolCallingEngine {
             case "mistral-v3", "mistral-v7", "mistral-v3-tekken", "mistral-v7-tekken" -> new MistralParser();
             case "chatml", "phi3", "phi4" -> new ChatMLParser(toolCallbacks.keySet());
             case "command-r" -> new CommandRParser();
+            case "deepseek2", "deepseek3" -> new DeepSeekParser(toolCallbacks.keySet());
             default -> new GenericParser(toolCallbacks.keySet());
         };
     }

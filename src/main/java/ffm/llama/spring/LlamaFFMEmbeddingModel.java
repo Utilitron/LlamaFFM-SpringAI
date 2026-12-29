@@ -87,8 +87,13 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
         metadataMap.put("input_count", inputs.size());
 
         if (mergedOptions instanceof LlamaFFMEmbeddingOptions llamaFFMEmbeddingOptions) {
-            metadataMap.put("pooling_type", llamaFFMEmbeddingOptions.getPoolingType());
-            metadataMap.put("context_size", llamaFFMEmbeddingOptions.getContextSize());
+            // Spring AI's metadata does not accept null values
+            if (llamaFFMEmbeddingOptions.getPoolingType() != null) {
+                metadataMap.put("pooling_type", llamaFFMEmbeddingOptions.getPoolingType());
+            }
+            if (llamaFFMEmbeddingOptions.getContextSize() != null) {
+                metadataMap.put("context_size", llamaFFMEmbeddingOptions.getContextSize());
+            }
         }
 
         // Use model filename in metadata

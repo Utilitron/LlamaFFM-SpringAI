@@ -48,7 +48,30 @@ class ToolCallParserTest {
         ToolCallParser parser = new Llama3Parser(TOOLS);
         assertEquals(EXPECTED, parser.parseToolCalls("<function=get-weather>" + NESTED + "</function>"));
         assertEquals(EXPECTED, parser.parseToolCalls("<|python_tag|>" + CALL.replace("arguments", "parameters")));
+        assertEquals(EXPECTED, parser.parseToolCalls(CALL.replace("\"name\"", "\"function\"")));
         assertEquals(List.of(), parser.parseToolCalls("Hello"));
+    }
+
+    @Test
+    @DisplayName("DeepSeek: the formats of R1 and V3.1, and plain JSON")
+    void shouldParseDeepSeek() {
+        ToolCallParser parser = new DeepSeekParser(TOOLS);
+        String begin = "<\uff5ctool\u2581call\u2581begin\uff5c>", sep = "<\uff5ctool\u2581sep\uff5c>", end = "<\uff5ctool\u2581call\u2581end\uff5c>";
+        String r1 = begin + "function" + sep + "get-weather\n```json\n" + NESTED + "\n```" + end;
+        assertEquals(EXPECTED, parser.parseToolCalls("<\uff5ctool\u2581calls\u2581begin\uff5c>" + r1));
+        assertEquals(List.of(EXPECTED.getFirst(), EXPECTED.getFirst()), parser.parseToolCalls(r1 + "\n" + r1));
+        assertEquals(EXPECTED, parser.parseToolCalls(begin + "get-weather" + sep + NESTED + end));
+        assertEquals(EXPECTED, parser.parseToolCalls(CALL));
+        assertEquals(List.of(), parser.parseToolCalls("{\"name\": \"Erik\"}"));
+    }
+
+    @Test
+    @DisplayName("Thinking text is not searched for calls")
+    void shouldIgnoreThinking() {
+        assertEquals("\nHi", ToolCallingEngine.withoutThinking("<think>" + CALL + "</think>\nHi"));
+        assertEquals("Hi", ToolCallingEngine.withoutThinking("still in the prompt's block</think>Hi"));
+        assertEquals("", ToolCallingEngine.withoutThinking("<think>cut off " + CALL));
+        assertEquals(CALL, ToolCallingEngine.withoutThinking(CALL));
     }
 
     @Test
@@ -56,6 +79,14 @@ class ToolCallParserTest {
     void shouldParseGeneric() {
         ToolCallParser parser = new GenericParser(TOOLS);
         assertEquals(EXPECTED, parser.parseToolCalls("<function_call>" + CALL + "</function_call>"));
+        assertEquals(EXPECTED, parser.parseToolCalls("<|tool_call|>[" + CALL + "]"));
+        assertEquals(EXPECTED, parser.parseToolCalls("<tool_call>\n" + CALL + "\n</tool_call>"));
+        assertEquals(EXPECTED, parser.parseToolCalls("```json\n" + CALL + "\n```"));
+        assertEquals(List.of(EXPECTED.getFirst(), EXPECTED.getFirst()),
+                parser.parseToolCalls("```json\n" + CALL + "\n```\n```json\n" + CALL + "\n```"));
+        assertEquals(List.of(), parser.parseToolCalls("For example:\n```json\n" + CALL + "\n```\nThen run it."));
+        assertEquals(EXPECTED, parser.parseToolCalls("```tool_code\n" + CALL + "\n```"));
+        assertEquals(List.of(), parser.parseToolCalls("```json\n{\"name\": \"backup\"}\n```"));
         assertEquals(List.of(new ToolCall("a", "{\"b\":1}")),
                 parser.parseToolCalls("<function_call>{\"name\": \"a\", \"arguments\": \"{\\\"b\\\":1}\"}</function_call>"));
     }
@@ -65,6 +96,7 @@ class ToolCallParserTest {
     void shouldParseQwenVariants() {
         ToolCallParser parser = new ChatMLParser(TOOLS);
         List<ToolCall> two = List.of(EXPECTED.getFirst(), EXPECTED.getFirst());
+        assertEquals(EXPECTED, parser.parseToolCalls("<function-call>\n  " + CALL + "\n</function-call>"));
         assertEquals(EXPECTED, parser.parseToolCalls("<tools>\n" + CALL + "\n</tools>"));
         assertEquals(two, parser.parseToolCalls("<response>\n" + CALL + "\n" + CALL + "\n</response>"));
         assertEquals(two, parser.parseToolCalls("<tool_call>[" + CALL + ", " + CALL + "]</tool_call>"));

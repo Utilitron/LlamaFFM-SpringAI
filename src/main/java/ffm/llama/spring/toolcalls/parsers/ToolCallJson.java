@@ -6,6 +6,7 @@ import ffm.llama.spring.toolcalls.ToolCall;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import static ffm.llama.spring.utils.JsonUtil.readObjects;
 
@@ -13,6 +14,8 @@ import static ffm.llama.spring.utils.JsonUtil.readObjects;
  * Reads tool calls written as JSON objects with a name and arguments
  */
 final class ToolCallJson {
+
+    private static final Pattern CODE_FENCE = Pattern.compile("(?m)^\\s*```\\w*\\s*$");
 
     private ToolCallJson() {}
 
@@ -36,6 +39,8 @@ final class ToolCallJson {
         for (JsonNode node : readObjects(output, start)) {
             // Command-R writes "tool_name"
             JsonNode name = node.has("name") ? node.get("name") : node.get("tool_name");
+            // Llama 3.2 sometimes writes "function"
+            if (name == null) name = node.get("function");
             // Llama and Command-R models write "parameters"
             JsonNode arguments = node.has("arguments") ? node.get("arguments") : node.get("parameters");
             if (name == null || !name.isString() || (allowedNames != null && !allowedNames.contains(name.asString()))) continue;
@@ -62,10 +67,12 @@ final class ToolCallJson {
     }
 
     /**
-     * Read calls from output that is nothing but JSON
+     * Read calls from output that is nothing but JSON, in a code block or not.
+     * JSON next to other text is usually an example.
      */
     static List<ToolCall> bare(String output, Set<String> toolNames) {
-        String text = output.replace("<|python_tag|>", "").strip();
+        // Gemma puts its calls in a code block marked json or tool_code
+        String text = CODE_FENCE.matcher(output.replace("<|python_tag|>", "")).replaceAll("").strip();
         boolean isJson = text.startsWith("{") && text.endsWith("}") || text.startsWith("[") && text.endsWith("]");
         return isJson ? readUnmarkedCalls(text, 0, toolNames) : List.of();
     }

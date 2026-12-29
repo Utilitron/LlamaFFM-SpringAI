@@ -50,6 +50,7 @@ public class ToolCallingEngine {
             case "mistral-v3", "mistral-v7", "mistral-v3-tekken", "mistral-v7-tekken" -> new MistralParser();
             case "chatml", "phi3", "phi4" -> new ChatMLParser(toolCallbacks.keySet());
             case "command-r" -> new CommandRParser();
+            case "deepseek2", "deepseek3" -> new DeepSeekParser(toolCallbacks.keySet());
             default -> new GenericParser(toolCallbacks.keySet());
         };
     }
@@ -71,10 +72,21 @@ public class ToolCallingEngine {
      * The text keeps the raw output, so the model sees its own call when the history comes back.
      */
     public AssistantMessage toAssistantMessage(String output) {
-        List<AssistantMessage.ToolCall> toolCalls = parser.parseToolCalls(output).stream()
+        List<AssistantMessage.ToolCall> toolCalls = parser.parseToolCalls(withoutThinking(output)).stream()
                 .map(call -> new AssistantMessage.ToolCall(UUID.randomUUID().toString(), "function", call.name(), call.arguments()))
                 .toList();
         return AssistantMessage.builder().content(output).toolCalls(toolCalls).build();
+    }
+
+    /**
+     * Leave out what a reasoning model wrote while thinking. It may mention a call there without making it.
+     * The opening tag can be missing, because some templates put it in the prompt.
+     */
+    static String withoutThinking(String output) {
+        int end = output.lastIndexOf("</think>");
+        String text = end == -1 ? output : output.substring(end + "</think>".length());
+        int unfinished = text.indexOf("<think>");
+        return unfinished == -1 ? text : text.substring(0, unfinished);
     }
 
     /**

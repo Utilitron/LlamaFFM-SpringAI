@@ -6,7 +6,7 @@ import tools.jackson.databind.json.JsonMapper;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -42,9 +42,10 @@ public class JsonUtil {
         try {
             List<Map<String, Object>> tools = new ArrayList<>();
             for (ToolCallback cb : callbacks.values()) {
-                Map<String, Object> tool = new HashMap<>();
+                // Llama writes invalid calls when "type" does not come first
+                Map<String, Object> tool = new LinkedHashMap<>();
                 tool.put("type", "function");
-                Map<String, Object> function = new HashMap<>();
+                Map<String, Object> function = new LinkedHashMap<>();
                 function.put("name", cb.getToolDefinition().name());
                 function.put("description", cb.getToolDefinition().description());
                 // Parse the schema string into a JsonNode

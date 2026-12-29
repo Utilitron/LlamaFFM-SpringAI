@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
  */
 public class ChatMLParser implements ToolCallParser {
 
-    // A Markdown code block, or a tag other than the one asked for: Qwen2.5-Coder writes <tools> or <response>
-    private static final Pattern WRAPPED_JSON = Pattern.compile("(?:```(?:json)?|<\\w+>)\\s*(?=[{\\[])");
+    // A Markdown code block, or a tag other than the one asked for: Qwen2.5-Coder writes <tools>, <response> or <function-call>
+    private static final Pattern WRAPPED_JSON = Pattern.compile("(?:```(?:json)?|<[\\w-]+>)\\s*(?=[{\\[])");
 
     private final Set<String> toolNames;
 

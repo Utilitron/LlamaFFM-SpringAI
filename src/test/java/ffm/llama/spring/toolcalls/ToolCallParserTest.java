@@ -48,7 +48,17 @@ class ToolCallParserTest {
         ToolCallParser parser = new Llama3Parser(TOOLS);
         assertEquals(EXPECTED, parser.parseToolCalls("<function=get-weather>" + NESTED + "</function>"));
         assertEquals(EXPECTED, parser.parseToolCalls("<|python_tag|>" + CALL.replace("arguments", "parameters")));
+        assertEquals(EXPECTED, parser.parseToolCalls(CALL.replace("\"name\"", "\"function\"")));
         assertEquals(List.of(), parser.parseToolCalls("Hello"));
+    }
+
+    @Test
+    @DisplayName("Thinking text is not searched for calls")
+    void shouldIgnoreThinking() {
+        assertEquals("\nHi", ToolCallingEngine.withoutThinking("<think>" + CALL + "</think>\nHi"));
+        assertEquals("Hi", ToolCallingEngine.withoutThinking("still in the prompt's block</think>Hi"));
+        assertEquals("", ToolCallingEngine.withoutThinking("<think>cut off " + CALL));
+        assertEquals(CALL, ToolCallingEngine.withoutThinking(CALL));
     }
 
     @Test

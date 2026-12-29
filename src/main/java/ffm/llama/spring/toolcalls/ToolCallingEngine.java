@@ -98,7 +98,7 @@ public class ToolCallingEngine {
             String assistantResponse = generator.apply(conversationHistory);
 
             // Parse tool calls
-            List<ToolCall> toolCalls = parser.parseToolCalls(assistantResponse);
+            List<ToolCall> toolCalls = parser.parseToolCalls(withoutThinking(assistantResponse));
 
             if (toolCalls.isEmpty()) {
                 return new ChatResponse(List.of(new Generation(new AssistantMessage(assistantResponse))));
@@ -121,6 +121,17 @@ public class ToolCallingEngine {
 
         // Max iterations reached
         throw new IllegalStateException("Tool calling exceeded maximum iterations (" + MAX_ITERATIONS + ")");
+    }
+
+    /**
+     * Leave out what a reasoning model wrote while thinking. It may mention a call there without making it.
+     * The opening tag can be missing, because some templates put it in the prompt.
+     */
+    static String withoutThinking(String output) {
+        int end = output.lastIndexOf("</think>");
+        String text = end == -1 ? output : output.substring(end + "</think>".length());
+        int unfinished = text.indexOf("<think>");
+        return unfinished == -1 ? text : text.substring(0, unfinished);
     }
 
     /**

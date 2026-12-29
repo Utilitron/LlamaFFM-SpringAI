@@ -133,12 +133,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             return defaultOptions;
         }
 
-        // If prompt has LlamaChatOptions, use it directly
-        if (promptOptions instanceof LlamaFFMEmbeddingOptions) {
-            return promptOptions;
-        }
-
-        // Otherwise merge generic ChatOptions with our defaults
+        // Request options override the defaults, which fill in whatever the request leaves unset
         return LlamaFFMEmbeddingOptions.fromGeneric(promptOptions, defaultOptions);
     }
 

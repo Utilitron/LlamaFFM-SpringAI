@@ -21,8 +21,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Spring AI ChatModel and StreamingChatModel implementations backed by llama.cpp via FFM bindings.
@@ -184,42 +184,40 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map to sampler config
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
-        // Extract stop sequences
-        List<String> stopSequences = options != null ? options.getStopSequences() : null;
+        // Extract stop sequences and token limit
+        GenerationConfig genConfig = new GenerationConfig(options);
 
         return Flux.create(sink -> {
             StringBuilder buffer = new StringBuilder();
-            AtomicBoolean stopped = new AtomicBoolean(false);
-            AtomicReference<Exception> error = new AtomicReference<>();
+            AtomicInteger tokenCount = new AtomicInteger();
 
             try {
-                llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, token -> {
-                    if (stopped.get()) {
-                        return; // Already stopped
+                generateUntilStopped(messages, samplerConfig, token -> {
+                    // End native generation when the subscriber cancels
+                    if (sink.isCancelled()) {
+                        throw new StopGenerationException();
                     }
 
                     buffer.append(token);
 
                     // Check stop sequences
-                    if (shouldStop(buffer.toString(), stopSequences)) {
-                        stopped.set(true);
-                        sink.complete();
-                        return;
+                    if (shouldStop(buffer.toString(), genConfig.stopSequences())) {
+                        throw new StopGenerationException();
                     }
 
                     // Emit token as ChatResponse
                     Generation generation = new Generation(new AssistantMessage(token));
                     ChatResponse response = new ChatResponse(List.of(generation));
                     sink.next(response);
+
+                    if (genConfig.limitReached(tokenCount.incrementAndGet())) {
+                        throw new StopGenerationException();
+                    }
                 });
 
-                // Generation completed normally
-                if (!stopped.get()) {
-                    sink.complete();
-                }
+                sink.complete();
 
             } catch (Exception e) {
-                error.set(e);
                 sink.error(e);
             }
         });
@@ -251,8 +249,9 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
         StringBuilder result = new StringBuilder();
         StopSequenceDetector detector = new StopSequenceDetector(config.stopSequences());
+        AtomicInteger tokenCount = new AtomicInteger();
 
-        llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, token -> {
+        generateUntilStopped(messages, samplerConfig, token -> {
             result.append(token);
 
             // Check for stop sequences
@@ -264,13 +263,34 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 throw new StopGenerationException(); // Signal to stop
             }
 
-            // Check max tokens (approximate via character count)
-            if (config.maxTokens() != null && result.length() > config.maxTokens() * 4) {
+            // The callback runs once per token
+            if (config.limitReached(tokenCount.incrementAndGet())) {
                 throw new StopGenerationException();
             }
         });
 
         return result.toString();
+    }
+
+    /**
+     * Generate until the model finishes or the callback throws {@link StopGenerationException}.
+     * LlmService wraps exceptions thrown by the callback, so look for it in the cause chain.
+     */
+    private void generateUntilStopped(
+            List<LlmMessage> messages,
+            LlamaSampler.SamplerConfig samplerConfig,
+            Consumer<String> callback) {
+
+        try {
+            llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, callback);
+        } catch (RuntimeException e) {
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof StopGenerationException) {
+                    return;
+                }
+            }
+            throw e;
+        }
     }
 
     /**
@@ -306,6 +326,10 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                     options != null ? options.getMaxTokens() : null,
                     options != null ? options.getStopSequences() : null
             );
+        }
+
+        boolean limitReached(int tokenCount) {
+            return maxTokens != null && tokenCount >= maxTokens;
         }
     }
 

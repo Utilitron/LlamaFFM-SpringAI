@@ -21,28 +21,29 @@ public class MessageTranslator {
      */
     public static List<LlmMessage> translate(List<Message> messages) {
         return messages.stream()
-                .map(MessageTranslator::translateSingle)
+                .flatMap(message -> translateSingle(message).stream())
                 .toList();
     }
 
     /**
-     * Translate a single message to the service interface
+     * Translate a single message to the service interface.
+     * A tool message carries one response per tool call, and each becomes its own message.
      */
-    private static LlmMessage translateSingle(Message message) {
+    private static List<LlmMessage> translateSingle(Message message) {
         if (message instanceof ToolResponseMessage toolMsg) {
-            ToolResponseMessage.ToolResponse response = toolMsg.getResponses().getFirst();
-
-            return new ToolMessage(
-                    MessageRole.TOOL,
-                    response.id(),
-                    response.name(),
-                    response.responseData()
-            );
+            return toolMsg.getResponses().stream()
+                    .<LlmMessage>map(response -> new ToolMessage(
+                            MessageRole.TOOL,
+                            response.id(),
+                            response.name(),
+                            response.responseData()
+                    ))
+                    .toList();
         }
 
         // Convert Spring AI MessageType to our MessageRole
         MessageRole role = mapMessageType(message.getMessageType());
-        return new ChatMessage(role, message.getText());
+        return List.of(new ChatMessage(role, message.getText()));
     }
 
     /**

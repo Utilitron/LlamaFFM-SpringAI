@@ -102,6 +102,8 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map ChatOptions to SamplerConfig
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
+        GenerationConfig genConfig = new GenerationConfig(options);
+
         // Check if tool calling is requested
         if (options instanceof ToolCallingChatOptions toolOptions) {
             Set<String> toolNames = toolOptions.getToolNames();
@@ -139,7 +141,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 );
                 return toolEngine.executeToolCalling(
                         messages,
-                        samplerConfig,
+                        conversation -> generateWithStopSequences(conversation, samplerConfig, genConfig),
                         options,
                         toolOptions.getToolContext()
                 );
@@ -147,7 +149,6 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         }
 
         // Standard generation without tools
-        GenerationConfig genConfig = new GenerationConfig(options);
         String content = generateWithStopSequences(messages, samplerConfig, genConfig);
 
         // Wrap in Spring AI response

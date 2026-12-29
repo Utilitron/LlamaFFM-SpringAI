@@ -36,6 +36,8 @@ final class ToolCallJson {
         for (JsonNode node : readObjects(output, start)) {
             // Command-R writes "tool_name"
             JsonNode name = node.has("name") ? node.get("name") : node.get("tool_name");
+            // Llama 3.2 sometimes writes "function"
+            if (name == null) name = node.get("function");
             // Llama and Command-R models write "parameters"
             JsonNode arguments = node.has("arguments") ? node.get("arguments") : node.get("parameters");
             if (name == null || !name.isString() || (allowedNames != null && !allowedNames.contains(name.asString()))) continue;

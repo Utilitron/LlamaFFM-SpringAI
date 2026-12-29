@@ -1,20 +1,11 @@
 package ffm.llama.spring.toolcalls;
 
-import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
 import ffm.llama.message.*;
-import ffm.llama.spring.MessageTranslator;
 import ffm.llama.spring.utils.ModelHandle;
 import ffm.llama.spring.toolcalls.parsers.*;
 
 import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.ToolResponseMessage;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.ai.chat.prompt.ChatOptions;
-import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.*;
@@ -24,13 +15,11 @@ import static ffm.llama.spring.utils.JsonUtil.formatToolsAsJson;
 /**
  * Comprehensive tool calling support for llama.cpp models in Spring AI.
  * Backed by FFM and native chat templates.
+ * Describes the tools to the model and parses its calls. Spring AI 2 runs the tools itself,
+ * through the ToolCallingAdvisor that ChatClient adds.
  */
 public class ToolCallingEngine {
 
-    private static final int MAX_ITERATIONS = 10;
-
-    private final LlmService llmService;
-    private final ModelHandle modelHandle;
     private final Map<String, ToolCallback> toolCallbacks;
     private final String templateName;
     private final ToolCallParser parser;
@@ -43,8 +32,6 @@ public class ToolCallingEngine {
      * @param toolCallbacks Map of available tool callbacks
      */
     public ToolCallingEngine(LlmService llmService, ModelHandle modelHandle, Map<String, ToolCallback> toolCallbacks) {
-        this.llmService = llmService;
-        this.modelHandle = modelHandle;
         this.toolCallbacks = toolCallbacks;
 
         // Get template name from model info
@@ -68,63 +55,26 @@ public class ToolCallingEngine {
     }
 
     /**
-     * Execute tool calling workflow with template-aware tool injection
+     * Add the tool definitions to the conversation
      *
-     * @param messages       Initial conversation messages
-     * @param samplerConfig  Sampling configuration
-     * @param options        Chat options (must be ToolCallingChatOptions)
-     * @param toolContextMap Context map to pass to tool callbacks
-     * @return Final ChatResponse after tool execution
+     * @param messages Conversation messages
+     * @return a copy whose system message carries the tool definitions
      */
-    public ChatResponse executeToolCalling(
-            List<LlmMessage> messages,
-            LlamaSampler.SamplerConfig samplerConfig,
-            ChatOptions options,
-            Map<String, Object> toolContextMap) {
+    public List<LlmMessage> withToolDefinitions(List<LlmMessage> messages) {
+        List<LlmMessage> conversation = new ArrayList<>(messages);
+        injectToolsInterface(conversation, formatToolsAsJson(toolCallbacks));
+        return conversation;
+    }
 
-        if (!(options instanceof ToolCallingChatOptions toolOptions)) {
-            throw new IllegalArgumentException("Tool calling requires ToolCallingChatOptions");
-        }
-
-        // Prepare tool definitions once
-        String toolsJson = formatToolsAsJson(toolCallbacks);
-
-        // Wrap the first system message with the Tools interface to trigger native injection
-        List<LlmMessage> conversationHistory = new ArrayList<>(messages);
-        injectToolsInterface(conversationHistory, toolsJson);
-
-        // Agentic loop
-        int iteration = 0;
-        while (iteration < MAX_ITERATIONS) {
-            iteration++;
-
-            // Generate response
-            String assistantResponse = llmService.generate(modelHandle.getFileName(), conversationHistory, samplerConfig);
-
-            // Parse tool calls
-            List<ToolCall> toolCalls = parser.parseToolCalls(assistantResponse);
-
-            if (toolCalls.isEmpty()) {
-                return new ChatResponse(List.of(new Generation(new AssistantMessage(assistantResponse))));
-            }
-
-            // Add assistant message with tool call intent
-            conversationHistory.add(new ChatMessage(MessageRole.ASSISTANT, assistantResponse));
-
-            // Build the ToolContext from the Map
-            ToolContext toolContext = new ToolContext(toolContextMap);
-
-            // Execute tool calls with context
-            List<ToolResponseMessage.ToolResponse> toolResponses = executeTools(toolCalls, toolContext);
-
-            // Add tool results back to history
-            Message springToolMsg = ToolResponseMessage.builder().responses(toolResponses).build();
-
-            conversationHistory.addAll(MessageTranslator.translate(List.of(springToolMsg)));
-        }
-
-        // Max iterations reached
-        throw new IllegalStateException("Tool calling exceeded maximum iterations (" + MAX_ITERATIONS + ")");
+    /**
+     * Turn model output into an assistant message, with the tool calls it asks for.
+     * The text keeps the raw output, so the model sees its own call when the history comes back.
+     */
+    public AssistantMessage toAssistantMessage(String output) {
+        List<AssistantMessage.ToolCall> toolCalls = parser.parseToolCalls(output).stream()
+                .map(call -> new AssistantMessage.ToolCall(UUID.randomUUID().toString(), "function", call.name(), call.arguments()))
+                .toList();
+        return AssistantMessage.builder().content(output).toolCalls(toolCalls).build();
     }
 
     /**
@@ -140,32 +90,6 @@ public class ToolCallingEngine {
         }
         // Fallback: prepend a system message if none exists
         history.addFirst(new ChatMessageWithTools(MessageRole.SYSTEM, "You are a helpful assistant with tools.", toolsJson));
-    }
-
-    /**
-     * Execute tool calls and collect responses
-     */
-    private List<ToolResponseMessage.ToolResponse> executeTools(List<ToolCall> toolCalls, ToolContext toolContext) {
-        List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
-
-        for (ToolCall call : toolCalls) {
-            ToolCallback callback = toolCallbacks.get(call.name());
-            String result;
-            if (callback == null) {
-                result = "Error: Unknown function: " + call.name();
-            } else {
-                try {
-                    // Execute function with context
-                    // ToolCallback.call(String functionInput, Map<String, Object> context)
-                    result = callback.call(call.arguments(), toolContext);
-                } catch (Exception e) {
-                    result = "Error executing " + call.name() + ": " + e.getMessage();
-                }
-            }
-            responses.add(new ToolResponseMessage.ToolResponse(UUID.randomUUID().toString(), call.name(), result));
-        }
-
-        return responses;
     }
 
     /**

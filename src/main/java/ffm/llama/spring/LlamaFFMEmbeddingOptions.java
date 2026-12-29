@@ -1,7 +1,7 @@
 package ffm.llama.spring;
 
 import org.springframework.ai.embedding.EmbeddingOptions;
-import org.springframework.lang.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 

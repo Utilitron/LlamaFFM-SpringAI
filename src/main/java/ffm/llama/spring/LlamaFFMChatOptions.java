@@ -1,127 +1,32 @@
 package ffm.llama.spring;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.model.tool.DefaultToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
-import org.springframework.ai.tool.ToolCallback;
-import org.springframework.lang.Nullable;
 
-import java.util.*;
+import java.util.Objects;
 
 /**
  * llama.cpp-specific ChatOptions extension.
+ * Adds min-p, greedy and seed to the standard Spring AI options.
  */
-public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions {
+public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
 
-    // Spring AI standard fields
-    private Double temperature;
-    private Double topP;
-    private Integer maxTokens;
-    private List<String> stopSequences;
-    private String model;
+    private final @Nullable Float minP;
+    private final boolean greedy;
+    private final @Nullable Integer seed;
 
-    // Tool/Function fields
-    private Set<String> toolNames = new HashSet<>();
-    private List<ToolCallback> toolCallbacks = new ArrayList<>();
-    private Map<String, Object> toolContext = new HashMap<>();
-    private Boolean internalToolExecutionEnabled = true;
-
-    // llama.cpp-specific fields
-    private Integer topK;
-    private Float minP;
-    private boolean greedy;
-    private Integer seed;
-
-    private LlamaFFMChatOptions() {
-        // Use builder
+    private LlamaFFMChatOptions(Builder builder, ToolCallingChatOptions standard) {
+        super(standard.getToolCallbacks(), standard.getToolContext(), standard.getModel(),
+                standard.getFrequencyPenalty(), standard.getMaxTokens(), standard.getPresencePenalty(),
+                standard.getStopSequences(), standard.getTemperature(), standard.getTopK(), standard.getTopP());
+        this.minP = builder.minP;
+        this.greedy = Boolean.TRUE.equals(builder.greedy);
+        this.seed = builder.seed;
     }
 
-    // Spring AI interface methods
-
-    @Override
-    public Double getTemperature() {
-        return temperature;
-    }
-
-    @Override
-    public Double getTopP() {
-        return topP;
-    }
-
-    @Override
-    public Integer getMaxTokens() {
-        return maxTokens;
-    }
-
-    @Override
-    public List<String> getStopSequences() {
-        return stopSequences;
-    }
-
-    @Override
-    public String getModel() {
-        return model;
-    }
-
-    @Override
-    public Double getFrequencyPenalty() {
-        return 0.0;
-    }
-
-    @Override
-    public Double getPresencePenalty() {
-        return 0.0;
-    }
-
-    //  ToolCallingChatOptions methods
-
-    @Override
-    public Set<String> getToolNames() {
-        return toolNames;
-    }
-
-    @Override
-    public void setToolNames(Set<String> toolNames) {
-        this.toolNames = toolNames;
-    }
-
-    @Override
-    public List<ToolCallback> getToolCallbacks() {
-        return toolCallbacks;
-    }
-
-    @Override
-    public void setToolCallbacks(List<ToolCallback> toolCallbacks) {
-        this.toolCallbacks = toolCallbacks;
-    }
-
-    @Override
-    public Map<String, Object> getToolContext() {
-        return toolContext;
-    }
-
-    @Override
-    public void setToolContext(Map<String, Object> toolContext) {
-        this.toolContext = toolContext;
-    }
-
-    @Override
-    @Nullable
-    public Boolean getInternalToolExecutionEnabled() {
-        return internalToolExecutionEnabled;
-    }
-
-    @Override
-    public void setInternalToolExecutionEnabled(Boolean internalToolExecutionEnabled) {
-        this.internalToolExecutionEnabled = internalToolExecutionEnabled;
-    }
-
-    // llama.cpp-specific methods
-
-    public Integer getTopK() {
-        return topK;
-    }
-
-    public Float getMinP() {
+    public @Nullable Float getMinP() {
         return minP;
     }
 
@@ -129,76 +34,57 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         return greedy;
     }
 
-    public Integer getSeed() {
+    public @Nullable Integer getSeed() {
         return seed;
     }
 
     @Override
-    public ChatOptions copy() {
-        return builder()
-                .temperature(this.temperature != null ? this.temperature : null)
-                .topP(this.topP != null ? this.topP : null)
-                .maxTokens(this.maxTokens)
-                .stopSequences(this.stopSequences != null ? new ArrayList<>(this.stopSequences) : null)
-                .toolNames(this.toolNames != null ? new HashSet<>(this.toolNames) : null)
-                .toolCallbacks(this.toolCallbacks != null ? new ArrayList<>(this.toolCallbacks) : null)
-                .toolContext(this.toolContext != null ? new HashMap<>(this.toolContext) : null)
-                .internalToolExecutionEnabled(this.internalToolExecutionEnabled)
-                .topK(this.topK)
+    public Builder mutate() {
+        return copyStandard(this, builder())
                 .minP(this.minP)
                 .greedy(this.greedy)
-                .seed(this.seed)
-                .build();
+                .seed(this.seed);
     }
 
     /**
      * Create from generic ChatOptions, merging with defaults
      */
-    public static LlamaFFMChatOptions fromGeneric(ChatOptions generic, LlamaFFMChatOptions defaults) {
-        Builder builder = builder();
+    public static LlamaFFMChatOptions fromGeneric(ChatOptions generic, @Nullable LlamaFFMChatOptions defaults) {
+        Builder builder = defaults != null ? defaults.mutate() : builder();
+        return copyStandard(generic, builder).build();
+    }
 
-        // Copy Spring AI standard fields
-        if (generic.getTemperature() != null) {
-            builder.temperature(generic.getTemperature());
-        } else if (defaults != null && defaults.temperature != null) {
-            builder.temperature(defaults.temperature);
+    /**
+     * Copy the standard options that are set, keeping the builder's value for the rest
+     */
+    private static Builder copyStandard(ChatOptions from, Builder to) {
+        if (from.getModel() != null) to.model(from.getModel());
+        if (from.getFrequencyPenalty() != null) to.frequencyPenalty(from.getFrequencyPenalty());
+        if (from.getMaxTokens() != null) to.maxTokens(from.getMaxTokens());
+        if (from.getPresencePenalty() != null) to.presencePenalty(from.getPresencePenalty());
+        if (from.getStopSequences() != null) to.stopSequences(from.getStopSequences());
+        if (from.getTemperature() != null) to.temperature(from.getTemperature());
+        if (from.getTopK() != null) to.topK(from.getTopK());
+        if (from.getTopP() != null) to.topP(from.getTopP());
+        if (from instanceof ToolCallingChatOptions tools) {
+            if (tools.getToolCallbacks() != null) to.toolCallbacks(tools.getToolCallbacks());
+            if (tools.getToolContext() != null) to.toolContext(tools.getToolContext());
         }
+        return to;
+    }
 
-        if (generic.getTopP() != null) {
-            builder.topP(generic.getTopP());
-        } else if (defaults != null && defaults.topP != null) {
-            builder.topP(defaults.topP);
-        }
+    @Override
+    public boolean equals(@Nullable Object o) {
+        return super.equals(o)
+                && o instanceof LlamaFFMChatOptions that
+                && greedy == that.greedy
+                && Objects.equals(minP, that.minP)
+                && Objects.equals(seed, that.seed);
+    }
 
-        if (generic.getMaxTokens() != null) {
-            builder.maxTokens(generic.getMaxTokens());
-        } else if (defaults != null && defaults.maxTokens != null) {
-            builder.maxTokens(defaults.maxTokens);
-        }
-
-        if (generic.getStopSequences() != null) {
-            builder.stopSequences(generic.getStopSequences());
-        } else if (defaults != null && defaults.stopSequences != null) {
-            builder.stopSequences(defaults.stopSequences);
-        }
-
-        // Ensure tool fields are merged if generic is ToolCallingChatOptions
-        if (generic instanceof ToolCallingChatOptions tco) {
-            builder.toolNames(tco.getToolNames());
-            builder.toolCallbacks(tco.getToolCallbacks());
-            builder.toolContext(tco.getToolContext());
-            builder.internalToolExecutionEnabled(tco.getInternalToolExecutionEnabled());
-        }
-
-        // Apply llama.cpp-specific defaults
-        if (defaults != null) {
-            if (defaults.topK != null) builder.topK(defaults.topK);
-            if (defaults.minP != null) builder.minP(defaults.minP);
-            builder.greedy(defaults.greedy);
-            if (defaults.seed != null) builder.seed(defaults.seed);
-        }
-
-        return builder.build();
+    @Override
+    public int hashCode() {
+        return Objects.hash(super.hashCode(), minP, greedy, seed);
     }
 
     /**
@@ -208,90 +94,49 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         return new Builder();
     }
 
-    public static class Builder {
-        private final LlamaFFMChatOptions options = new LlamaFFMChatOptions();
+    public static class Builder extends DefaultToolCallingChatOptions.Builder<Builder> {
+        private @Nullable Float minP;
+        private @Nullable Boolean greedy;
+        private @Nullable Integer seed;
 
-        public Builder temperature(Double temperature) {
-            options.temperature = temperature;
-            return this;
-        }
-
-        public Builder topP(Double topP) {
-            options.topP = topP;
-            return this;
-        }
-
-        public Builder maxTokens(Integer maxTokens) {
-            options.maxTokens = maxTokens;
-            return this;
-        }
-
-        public Builder stopSequences(List<String> stopSequences) {
-            options.stopSequences = stopSequences;
-            return this;
-        }
-
-        public Builder toolNames(Set<String> names) {
-            options.toolNames = names;
-            return this;
-        }
-
-        public Builder toolCallbacks(List<ToolCallback> callbacks) {
-            options.toolCallbacks = callbacks;
-            return this;
-        }
-
-        public Builder toolContext(Map<String, Object> context) {
-            options.toolContext = context;
-            return this;
-        }
-
-        public Builder internalToolExecutionEnabled(Boolean enabled) {
-            options.internalToolExecutionEnabled = enabled;
-            return this;
-        }
-
-        public Builder topK(Integer topK) {
-            options.topK = topK;
-            return this;
-        }
-
-        public Builder minP(Float minP) {
-            options.minP = minP;
+        public Builder minP(@Nullable Float minP) {
+            this.minP = minP;
             return this;
         }
 
         public Builder greedy(boolean greedy) {
-            options.greedy = greedy;
+            this.greedy = greedy;
             return this;
         }
 
-        public Builder seed(Integer seed) {
-            options.seed = seed;
+        public Builder seed(@Nullable Integer seed) {
+            this.seed = seed;
             return this;
         }
 
-        public Builder model(String model) {
-            options.model = model;
+        @Override
+        public Builder combineWith(ChatOptions.Builder<?> other) {
+            super.combineWith(other);
+            if (other instanceof Builder that) {
+                if (that.minP != null) this.minP = that.minP;
+                if (that.greedy != null) this.greedy = that.greedy;
+                if (that.seed != null) this.seed = that.seed;
+            }
             return this;
         }
 
+        @Override
         public LlamaFFMChatOptions build() {
-            return options;
+            return new LlamaFFMChatOptions(this, super.build());
         }
     }
 
     @Override
     public String toString() {
         return String.format(
-                "LlamaFFMChatOptions[temp=%.2f, topP=%.2f, topK=%d, minP=%.3f, greedy=%s, maxTokens=%s, stops=%s]",
-                temperature != null ? temperature : 0.0,
-                topP != null ? topP : 0.0,
-                topK != null ? topK : 0,
-                minP != null ? minP : 0.0f,
-                greedy,
-                maxTokens,
-                stopSequences != null ? stopSequences.size() : 0
+                "LlamaFFMChatOptions[temp=%s, topP=%s, topK=%s, minP=%s, greedy=%s, maxTokens=%s, stops=%d]",
+                getTemperature(), getTopP(), getTopK(), minP, greedy, getMaxTokens(),
+                getStopSequences() != null ? getStopSequences().size() : 0
         );
     }
 }

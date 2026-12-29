@@ -1,6 +1,6 @@
 package ffm.llama.spring.toolcalls.parsers;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import ffm.llama.spring.toolcalls.ToolCall;
 
 import java.util.ArrayList;
@@ -28,7 +28,7 @@ public class MistralParser implements ToolCallParser {
             try {
                 JsonNode array = objectMapper.readTree(arrayJson);
                 for (JsonNode node : array) {
-                    calls.add(new ToolCall(node.get("name").asText(), node.get("arguments").toString()));
+                    calls.add(new ToolCall(node.get("name").asString(), node.get("arguments").toString()));
                 }
                 return calls;
             } catch (Exception exception) {

@@ -1,6 +1,6 @@
 package ffm.llama.spring.toolcalls.parsers;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import ffm.llama.spring.toolcalls.ToolCall;
 
 import java.util.ArrayList;
@@ -27,7 +27,7 @@ public class CommandRParser implements ToolCallParser {
             try {
                 JsonNode array = objectMapper.readTree(arrayJson);
                 for (JsonNode node : array) {
-                    String name = node.get("tool_name").asText();
+                    String name = node.get("tool_name").asString();
                     String arguments = node.get("parameters").toString();
                     calls.add(new ToolCall(name, arguments));
                 }

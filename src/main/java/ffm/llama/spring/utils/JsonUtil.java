@@ -1,9 +1,9 @@
 package ffm.llama.spring.utils;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonToken;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.ArrayList;
@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 public class JsonUtil {
-    public static final ObjectMapper objectMapper = new ObjectMapper();
+    public static final JsonMapper objectMapper = JsonMapper.shared();
 
     /**
      * Extract the next complete JSON object from text starting at the given position.
@@ -23,7 +23,7 @@ public class JsonUtil {
      * @return the JSON object as a compact string, or null if no valid JSON object found
      */
     public static String extractNextJsonObject(String text, int startPosition) {
-        try (JsonParser parser = objectMapper.getFactory().createParser(text.substring(startPosition))) {
+        try (JsonParser parser = objectMapper.createParser(text.substring(startPosition))) {
             while (!parser.isClosed()) {
                 JsonToken token = parser.nextToken();
                 if (token == JsonToken.START_OBJECT) {

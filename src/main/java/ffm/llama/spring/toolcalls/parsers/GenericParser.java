@@ -21,7 +21,11 @@ public class GenericParser implements ToolCallParser {
 
     @Override
     public List<ToolCall> parseToolCalls(String output) {
-        List<ToolCall> calls = ToolCallJson.afterTags(output, "<function_call>");
-        return calls.isEmpty() ? ToolCallJson.bare(output, toolNames) : calls;
+        // Granite 3 writes <|tool_call|>, and Granite 4 <tool_call>
+        for (String tag : List.of("<function_call>", "<tool_call>", "<|tool_call|>")) {
+            List<ToolCall> calls = ToolCallJson.afterTags(output, tag);
+            if (!calls.isEmpty()) return calls;
+        }
+        return ToolCallJson.bare(output, toolNames);
     }
 }

@@ -35,6 +35,6 @@ public class Llama3Parser implements ToolCallParser {
             List<JsonNode> arguments = readObjects(output, tag.end());
             if (!arguments.isEmpty()) calls.add(new ToolCall(tag.group(1).trim(), arguments.getFirst().toString()));
         }
-        return calls.isEmpty() ? ToolCallJson.unmarked(output, toolNames) : calls;
+        return calls.isEmpty() ? ToolCallJson.bare(output, toolNames) : calls;
     }
 }

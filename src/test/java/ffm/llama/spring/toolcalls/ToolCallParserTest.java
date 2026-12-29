@@ -96,6 +96,7 @@ class ToolCallParserTest {
     void shouldParseQwenVariants() {
         ToolCallParser parser = new ChatMLParser(TOOLS);
         List<ToolCall> two = List.of(EXPECTED.getFirst(), EXPECTED.getFirst());
+        assertEquals(EXPECTED, parser.parseToolCalls("<function-call>\n  " + CALL + "\n</function-call>"));
         assertEquals(EXPECTED, parser.parseToolCalls("<tools>\n" + CALL + "\n</tools>"));
         assertEquals(two, parser.parseToolCalls("<response>\n" + CALL + "\n" + CALL + "\n</response>"));
         assertEquals(two, parser.parseToolCalls("<tool_call>[" + CALL + ", " + CALL + "]</tool_call>"));

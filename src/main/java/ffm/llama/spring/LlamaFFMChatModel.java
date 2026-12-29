@@ -20,6 +20,7 @@ import reactor.core.publisher.Mono;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -35,6 +36,9 @@ import java.util.function.Consumer;
  * - Temperature, top-p, top-k, min-p sampling
  */
 public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
+
+    // Command-R wraps its answers in these control tokens
+    private static final Set<String> RESPONSE_MARKERS = Set.of("<|START_RESPONSE|>", "<|END_RESPONSE|>");
 
     private final LlmService llmService;
     private final ModelHandle modelHandle;
@@ -184,7 +188,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 throw new StopGenerationException();
             }
 
-            output.accept(filter.accept(token));
+            output.accept(filter.accept(RESPONSE_MARKERS.contains(token) ? "" : token));
 
             // The callback runs once per token
             if (filter.isStopped() || config.limitReached(tokenCount.incrementAndGet())) {

@@ -87,8 +87,13 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
         metadataMap.put("input_count", inputs.size());
 
         if (mergedOptions instanceof LlamaFFMEmbeddingOptions llamaFFMEmbeddingOptions) {
-            metadataMap.put("pooling_type", llamaFFMEmbeddingOptions.getPoolingType());
-            metadataMap.put("context_size", llamaFFMEmbeddingOptions.getContextSize());
+            // Spring AI's metadata does not accept null values
+            if (llamaFFMEmbeddingOptions.getPoolingType() != null) {
+                metadataMap.put("pooling_type", llamaFFMEmbeddingOptions.getPoolingType());
+            }
+            if (llamaFFMEmbeddingOptions.getContextSize() != null) {
+                metadataMap.put("context_size", llamaFFMEmbeddingOptions.getContextSize());
+            }
         }
 
         // Use model filename in metadata
@@ -103,7 +108,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             throw new IllegalArgumentException("Document or text is null");
         }
 
-        return llmService.embed(modelHandle.getFileName(), document.getText());
+        return embedText(document.getText(), 0, modelHandle, defaultOptions).getOutput();
     }
 
     /**
@@ -112,7 +117,9 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
     private Embedding embedText(String text, int index, ModelHandle modelHandle, EmbeddingOptions options) {
         try {
             // TODO: extend LlmService.embed to accept EmbeddingOptions (pooling, context size)
-            float[] vector = llmService.embed(modelHandle.getFileName(), text);
+            boolean truncate = options instanceof LlamaFFMEmbeddingOptions llamaOptions
+                    && Boolean.TRUE.equals(llamaOptions.getTruncate());
+            float[] vector = llmService.embed(modelHandle.getFileName(), text, truncate);
 
             validateDimensions(vector, options);
 
@@ -131,12 +138,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             return defaultOptions;
         }
 
-        // If prompt has LlamaChatOptions, use it directly
-        if (promptOptions instanceof LlamaFFMEmbeddingOptions) {
-            return promptOptions;
-        }
-
-        // Otherwise merge generic ChatOptions with our defaults
+        // Request options override the defaults, which fill in whatever the request leaves unset
         return LlamaFFMEmbeddingOptions.fromGeneric(promptOptions, defaultOptions);
     }
 

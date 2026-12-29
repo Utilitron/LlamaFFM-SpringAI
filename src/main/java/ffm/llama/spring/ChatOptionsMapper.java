@@ -60,11 +60,11 @@ public class ChatOptionsMapper {
                 ? options.getTopP().floatValue()
                 : DEFAULT_TOP_P;
 
-        // Spring AI doesn't expose topK or minP, so use defaults
+        // Spring AI doesn't expose minP, so use the default
         return LlamaSampler.SamplerConfig.builder()
                 .temperature(temperature)
                 .topP(topP)
-                .topK(DEFAULT_TOP_K)      // Not in Spring AI - use sensible default
+                .topK(options.getTopK() != null ? options.getTopK() : DEFAULT_TOP_K)
                 .minP(DEFAULT_MIN_P)      // Not in Spring AI - use sensible default
                 .greedy(false)            // Spring AI doesn't have greedy flag
                 .seed((int) System.currentTimeMillis())

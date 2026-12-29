@@ -15,29 +15,20 @@ public class JsonUtil {
     public static final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
-     * Extract the next complete JSON object from text starting at the given position.
-     * Uses Jackson's streaming parser to correctly handle nested braces and strings.
+     * Read the JSON object or array that starts at the given position, ignoring any text after it
      *
-     * @param text the full model output
-     * @param startPosition the index to start scanning (must be at or before the opening '{')
-     * @return the JSON object as a compact string, or null if no valid JSON object found
+     * @param start index of the value, or of whitespace before it
+     * @return the value, or null if there is no complete object or array there
      */
-    public static String extractNextJsonObject(String text, int startPosition) {
-        try (JsonParser parser = objectMapper.getFactory().createParser(text.substring(startPosition))) {
-            while (!parser.isClosed()) {
-                JsonToken token = parser.nextToken();
-                if (token == JsonToken.START_OBJECT) {
-                    JsonNode node = parser.readValueAsTree();
-                    return node.toString();
-                }
+    public static JsonNode readJson(String text, int start) {
+        try (JsonParser parser = objectMapper.getFactory().createParser(text.substring(start))) {
+            JsonToken token = parser.nextToken();
+            if (token == JsonToken.START_OBJECT || token == JsonToken.START_ARRAY) {
+                return parser.readValueAsTree();
             }
         } catch (Exception exception) {
-            // Show a snippet of the text around the failure position
-            int snippetStart = Math.max(0, startPosition - 20);
-            int snippetEnd = Math.min(text.length(), startPosition + 80);
-            String snippet = text.substring(snippetStart, snippetEnd).replace('\n', ' ');
-            System.err.println("Failed to extract JSON object from position " + startPosition +
-                    " (snippet: ..." + snippet + "...): " + exception.getMessage());
+            String snippet = text.substring(start, Math.min(text.length(), start + 80)).replace('\n', ' ');
+            System.err.println("Invalid tool call JSON: " + snippet);
         }
         return null;
     }

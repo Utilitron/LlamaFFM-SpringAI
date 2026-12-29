@@ -103,7 +103,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
             throw new IllegalArgumentException("Document or text is null");
         }
 
-        return llmService.embed(modelHandle.getFileName(), document.getText());
+        return embedText(document.getText(), 0, modelHandle, defaultOptions).getOutput();
     }
 
     /**
@@ -112,7 +112,9 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
     private Embedding embedText(String text, int index, ModelHandle modelHandle, EmbeddingOptions options) {
         try {
             // TODO: extend LlmService.embed to accept EmbeddingOptions (pooling, context size)
-            float[] vector = llmService.embed(modelHandle.getFileName(), text);
+            boolean truncate = options instanceof LlamaFFMEmbeddingOptions llamaOptions
+                    && Boolean.TRUE.equals(llamaOptions.getTruncate());
+            float[] vector = llmService.embed(modelHandle.getFileName(), text, truncate);
 
             validateDimensions(vector, options);
 

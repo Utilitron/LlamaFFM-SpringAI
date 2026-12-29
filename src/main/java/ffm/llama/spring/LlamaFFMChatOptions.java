@@ -136,6 +136,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     @Override
     public ChatOptions copy() {
         return builder()
+                .model(this.model)
                 .temperature(this.temperature != null ? this.temperature : null)
                 .topP(this.topP != null ? this.topP : null)
                 .maxTokens(this.maxTokens)
@@ -158,6 +159,12 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         Builder builder = builder();
 
         // Copy Spring AI standard fields
+        if (generic.getModel() != null) {
+            builder.model(generic.getModel());
+        } else if (defaults != null && defaults.model != null) {
+            builder.model(defaults.model);
+        }
+
         if (generic.getTemperature() != null) {
             builder.temperature(generic.getTemperature());
         } else if (defaults != null && defaults.temperature != null) {
@@ -188,11 +195,18 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
             builder.toolCallbacks(tco.getToolCallbacks());
             builder.toolContext(tco.getToolContext());
             builder.internalToolExecutionEnabled(tco.getInternalToolExecutionEnabled());
+        } else if (defaults != null) {
+            builder.toolNames(defaults.toolNames);
+            builder.toolCallbacks(defaults.toolCallbacks);
+            builder.toolContext(defaults.toolContext);
+            builder.internalToolExecutionEnabled(defaults.internalToolExecutionEnabled);
         }
+
+        if (generic.getTopK() != null) builder.topK(generic.getTopK());
 
         // Apply llama.cpp-specific defaults
         if (defaults != null) {
-            if (defaults.topK != null) builder.topK(defaults.topK);
+            if (defaults.topK != null && generic.getTopK() == null) builder.topK(defaults.topK);
             if (defaults.minP != null) builder.minP(defaults.minP);
             builder.greedy(defaults.greedy);
             if (defaults.seed != null) builder.seed(defaults.seed);

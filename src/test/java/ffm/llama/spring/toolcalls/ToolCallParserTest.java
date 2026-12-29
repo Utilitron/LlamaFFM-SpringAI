@@ -66,6 +66,11 @@ class ToolCallParserTest {
     void shouldParseGeneric() {
         ToolCallParser parser = new GenericParser(TOOLS);
         assertEquals(EXPECTED, parser.parseToolCalls("<function_call>" + CALL + "</function_call>"));
+        assertEquals(EXPECTED, parser.parseToolCalls("<|tool_call|>[" + CALL + "]"));
+        assertEquals(EXPECTED, parser.parseToolCalls("<tool_call>\n" + CALL + "\n</tool_call>"));
+        assertEquals(EXPECTED, parser.parseToolCalls("```json\n" + CALL + "\n```"));
+        assertEquals(EXPECTED, parser.parseToolCalls("```tool_code\n" + CALL + "\n```"));
+        assertEquals(List.of(), parser.parseToolCalls("```json\n{\"name\": \"backup\"}\n```"));
         assertEquals(List.of(new ToolCall("a", "{\"b\":1}")),
                 parser.parseToolCalls("<function_call>{\"name\": \"a\", \"arguments\": \"{\\\"b\\\":1}\"}</function_call>"));
     }

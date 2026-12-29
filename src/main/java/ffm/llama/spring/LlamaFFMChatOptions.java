@@ -23,7 +23,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     private Set<String> toolNames = new HashSet<>();
     private List<ToolCallback> toolCallbacks = new ArrayList<>();
     private Map<String, Object> toolContext = new HashMap<>();
-    private Boolean internalToolExecutionEnabled = true;
+    private Boolean internalToolExecutionEnabled; // null = enabled
 
     // llama.cpp-specific fields
     private Integer topK;
@@ -136,6 +136,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     @Override
     public ChatOptions copy() {
         return builder()
+                .model(this.model)
                 .temperature(this.temperature != null ? this.temperature : null)
                 .topP(this.topP != null ? this.topP : null)
                 .maxTokens(this.maxTokens)
@@ -158,6 +159,12 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         Builder builder = builder();
 
         // Copy Spring AI standard fields
+        if (generic.getModel() != null) {
+            builder.model(generic.getModel());
+        } else if (defaults != null && defaults.model != null) {
+            builder.model(defaults.model);
+        }
+
         if (generic.getTemperature() != null) {
             builder.temperature(generic.getTemperature());
         } else if (defaults != null && defaults.temperature != null) {
@@ -182,20 +189,42 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
             builder.stopSequences(defaults.stopSequences);
         }
 
-        // Ensure tool fields are merged if generic is ToolCallingChatOptions
-        if (generic instanceof ToolCallingChatOptions tco) {
-            builder.toolNames(tco.getToolNames());
-            builder.toolCallbacks(tco.getToolCallbacks());
-            builder.toolContext(tco.getToolContext());
-            builder.internalToolExecutionEnabled(tco.getInternalToolExecutionEnabled());
+        // Tool fields the prompt leaves empty come from the defaults
+        ToolCallingChatOptions tools = generic instanceof ToolCallingChatOptions tco ? tco : null;
+        if (tools != null && tools.getToolNames() != null && !tools.getToolNames().isEmpty()) {
+            builder.toolNames(tools.getToolNames());
+        } else if (defaults != null) {
+            builder.toolNames(defaults.toolNames);
+        }
+        if (tools != null && tools.getToolCallbacks() != null && !tools.getToolCallbacks().isEmpty()) {
+            builder.toolCallbacks(tools.getToolCallbacks());
+        } else if (defaults != null) {
+            builder.toolCallbacks(defaults.toolCallbacks);
+        }
+        if (tools != null && tools.getToolContext() != null && !tools.getToolContext().isEmpty()) {
+            builder.toolContext(tools.getToolContext());
+        } else if (defaults != null) {
+            builder.toolContext(defaults.toolContext);
+        }
+        if (tools != null && tools.getInternalToolExecutionEnabled() != null) {
+            builder.internalToolExecutionEnabled(tools.getInternalToolExecutionEnabled());
+        } else if (defaults != null) {
+            builder.internalToolExecutionEnabled(defaults.internalToolExecutionEnabled);
         }
 
-        // Apply llama.cpp-specific defaults
+        // Apply llama.cpp-specific fields
+        LlamaFFMChatOptions llama = generic instanceof LlamaFFMChatOptions options ? options : null;
         if (defaults != null) {
-            if (defaults.topK != null) builder.topK(defaults.topK);
-            if (defaults.minP != null) builder.minP(defaults.minP);
-            builder.greedy(defaults.greedy);
-            if (defaults.seed != null) builder.seed(defaults.seed);
+            builder.topK(defaults.topK).minP(defaults.minP).greedy(defaults.greedy).seed(defaults.seed);
+        }
+        if (generic.getTopK() != null) builder.topK(generic.getTopK());
+        if (llama != null) {
+            if (llama.minP != null) builder.minP(llama.minP);
+            if (llama.seed != null) builder.seed(llama.seed);
+            // Other sampling settings in the prompt replace a greedy default
+            boolean setsSampling = llama.temperature != null || llama.topK != null || llama.topP != null
+                    || llama.minP != null || llama.seed != null;
+            if (llama.greedy || setsSampling) builder.greedy(llama.greedy);
         }
 
         return builder.build();

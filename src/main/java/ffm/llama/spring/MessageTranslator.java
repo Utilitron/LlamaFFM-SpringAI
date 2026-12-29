@@ -43,7 +43,9 @@ public class MessageTranslator {
 
         // Convert Spring AI MessageType to our MessageRole
         MessageRole role = mapMessageType(message.getMessageType());
-        return List.of(new ChatMessage(role, message.getText()));
+        // An assistant message that only calls tools has no text
+        String text = message.getText();
+        return List.of(new ChatMessage(role, text != null ? text : ""));
     }
 
     /**

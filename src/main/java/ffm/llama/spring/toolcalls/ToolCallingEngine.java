@@ -55,11 +55,11 @@ public class ToolCallingEngine {
      */
     private ToolCallParser getParserForTemplate(String templateName) {
         return switch (templateName.toLowerCase()) {
-            case "llama3" -> new Llama3Parser();
+            case "llama3" -> new Llama3Parser(toolCallbacks.keySet());
             case "mistral-v3", "mistral-v7", "mistral-v3-tekken", "mistral-v7-tekken" -> new MistralParser();
-            case "chatml", "phi3", "phi4" -> new ChatMLParser();
+            case "chatml", "phi3", "phi4" -> new ChatMLParser(toolCallbacks.keySet());
             case "command-r" -> new CommandRParser();
-            default -> new GenericParser();
+            default -> new GenericParser(toolCallbacks.keySet());
         };
     }
 

@@ -26,6 +26,6 @@ public class GenericParser implements ToolCallParser {
             List<ToolCall> calls = ToolCallJson.afterTags(output, tag);
             if (!calls.isEmpty()) return calls;
         }
-        return ToolCallJson.unmarked(output, toolNames);
+        return ToolCallJson.bare(output, toolNames);
     }
 }

@@ -82,6 +82,9 @@ class ToolCallParserTest {
         assertEquals(EXPECTED, parser.parseToolCalls("<|tool_call|>[" + CALL + "]"));
         assertEquals(EXPECTED, parser.parseToolCalls("<tool_call>\n" + CALL + "\n</tool_call>"));
         assertEquals(EXPECTED, parser.parseToolCalls("```json\n" + CALL + "\n```"));
+        assertEquals(List.of(EXPECTED.getFirst(), EXPECTED.getFirst()),
+                parser.parseToolCalls("```json\n" + CALL + "\n```\n```json\n" + CALL + "\n```"));
+        assertEquals(List.of(), parser.parseToolCalls("For example:\n```json\n" + CALL + "\n```\nThen run it."));
         assertEquals(EXPECTED, parser.parseToolCalls("```tool_code\n" + CALL + "\n```"));
         assertEquals(List.of(), parser.parseToolCalls("```json\n{\"name\": \"backup\"}\n```"));
         assertEquals(List.of(new ToolCall("a", "{\"b\":1}")),

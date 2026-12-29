@@ -6,7 +6,6 @@ import ffm.llama.spring.toolcalls.ToolCall;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static ffm.llama.spring.utils.JsonUtil.readObjects;
@@ -16,8 +15,7 @@ import static ffm.llama.spring.utils.JsonUtil.readObjects;
  */
 final class ToolCallJson {
 
-    // Gemma puts calls in a Markdown code block (json or tool_code), and Qwen2.5-Coder writes <tools> or <response>
-    private static final Pattern WRAPPED_JSON = Pattern.compile("(?:```\\w*|<\\w+>)\\s*(?=[{\\[])");
+    private static final Pattern CODE_FENCE = Pattern.compile("(?m)^\\s*```\\w*\\s*$");
 
     private ToolCallJson() {}
 
@@ -69,17 +67,12 @@ final class ToolCallJson {
     }
 
     /**
-     * Read calls without a marker: output that is nothing but JSON, or JSON in a code block or other tag
+     * Read calls from output that is nothing but JSON, in a code block or not.
+     * JSON next to other text is usually an example.
      */
-    static List<ToolCall> unmarked(String output, Set<String> toolNames) {
-        List<ToolCall> calls = new ArrayList<>();
-        Matcher wrapped = WRAPPED_JSON.matcher(output);
-        while (wrapped.find()) {
-            calls.addAll(readUnmarkedCalls(output, wrapped.end(), toolNames));
-        }
-        if (!calls.isEmpty()) return calls;
-
-        String text = output.replace("<|python_tag|>", "").strip();
+    static List<ToolCall> bare(String output, Set<String> toolNames) {
+        // Gemma puts its calls in a code block marked json or tool_code
+        String text = CODE_FENCE.matcher(output.replace("<|python_tag|>", "")).replaceAll("").strip();
         boolean isJson = text.startsWith("{") && text.endsWith("}") || text.startsWith("[") && text.endsWith("]");
         return isJson ? readUnmarkedCalls(text, 0, toolNames) : List.of();
     }

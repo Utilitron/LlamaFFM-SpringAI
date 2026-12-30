@@ -6,7 +6,7 @@
 
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM-SpringAI</artifactId>
-    <version>2.1.0</version>
+    <version>2.1.1-SNAPSHOT</version>
 
     <name>LlamaFFM Spring AI Adapter</name>
     <description>Spring AI 2.x chat and embedding models that run on llama.cpp through LlamaFFM</description>

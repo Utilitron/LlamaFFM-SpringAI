@@ -148,6 +148,8 @@ ChatClient.create(chatModel)
 
 As in other Spring AI 2 models, `LlamaFFMChatModel` returns the model's tool calls and `ChatClient` runs them. Calling the model directly does not execute tools.
 
+From `2.1.1-SNAPSHOT` on, `stream` sends the answer as it is written, also with tools. Text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end. In 2.1.0, a streamed reply with tools always arrives in one piece.
+
 ## Finish Reasons and Token Usage
 
 From `2.1.1-SNAPSHOT` on, a `ChatResponse` says why the reply ended and how many tokens it took:

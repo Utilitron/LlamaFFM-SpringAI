@@ -1,5 +1,6 @@
 package ffm.llama.spring;
 
+import ffm.llama.config.ModelConfig;
 import ffm.llama.service.LlmService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingRequest;
+import org.springframework.ai.embedding.EmbeddingResponse;
 
 import java.util.List;
 
@@ -37,10 +39,24 @@ class LlamaFFMEmbeddingModelTest {
     }
 
     @Test
-    @DisplayName("Should pass on the truncate option")
-    void shouldTruncate() {
+    @DisplayName("Should report the tokens of all texts")
+    void shouldReportUsage() {
+        when(service.countTokens("test.gguf", "a")).thenReturn(3);
+        when(service.countTokens("test.gguf", "b")).thenReturn(4);
         LlamaFFMEmbeddingModel model = new LlamaFFMEmbeddingModel(service, "/models/test.gguf");
-        model.call(new EmbeddingRequest(List.of("a"), LlamaFFMEmbeddingOptions.builder().truncate(true).build()));
+        assertEquals(7, model.call(new EmbeddingRequest(List.of("a", "b"), null)).getMetadata().getUsage().getPromptTokens());
+    }
+
+    @Test
+    @DisplayName("Should pass on the truncate option and count only the tokens it keeps")
+    void shouldTruncate() {
+        LlmService.ModelInfo info = mock(LlmService.ModelInfo.class);
+        when(info.modelConfig()).thenReturn(ModelConfig.Builder.create().batchSize(5).build());
+        when(service.getModelInfo("test.gguf")).thenReturn(info);
+        when(service.countTokens("test.gguf", "a")).thenReturn(9);
+        LlamaFFMEmbeddingModel model = new LlamaFFMEmbeddingModel(service, "/models/test.gguf");
+        EmbeddingResponse response = model.call(new EmbeddingRequest(List.of("a"), LlamaFFMEmbeddingOptions.builder().truncate(true).build()));
+        assertEquals(5, response.getMetadata().getUsage().getTotalTokens());
         verify(service).embed("test.gguf", "a", true);
     }
 }

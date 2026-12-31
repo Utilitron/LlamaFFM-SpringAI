@@ -50,6 +50,8 @@ Both need JDK 22 or later.
 
 ## Installation
 
+> **2.2.0 and 1.2.0 are not released yet.** Until they are, use [2.1.0](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v2.1.0) for Spring AI 2.x or [1.1.0](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v1.1.0) for 1.x. Their release pages have the install steps. They have no starter, so create the models as shown in [Without the Starter](#without-the-starter).
+
 ```xml
 <dependency>
     <groupId>io.github.utilitron</groupId>

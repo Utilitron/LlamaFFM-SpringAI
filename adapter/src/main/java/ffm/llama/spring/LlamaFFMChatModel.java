@@ -20,7 +20,7 @@ import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
+import reactor.core.publisher.FluxSink;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -116,11 +116,6 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Merge options
         LlamaFFMChatOptions options = mergeOptions(prompt.getOptions());
 
-        // A tool call is only recognizable once complete, so send tool-enabled responses in one piece
-        if (hasTools(options)) {
-            return Mono.fromCallable(() -> call(prompt)).flux();
-        }
-
         // Translate messages
         List<LlmMessage> messages = MessageTranslator.translate(prompt.getInstructions());
 
@@ -129,21 +124,57 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
         return Flux.create(sink -> {
             try {
-                Completion completion = generateText(messages, samplerConfig, options, sink::isCancelled, text -> {
-                    // Empty while a character or a possible stop sequence is incomplete
-                    if (!text.isEmpty()) {
-                        sink.next(new ChatResponse(List.of(new Generation(new AssistantMessage(text)))));
-                    }
-                });
+                if (hasTools(options)) {
+                    streamWithTools(sink, messages, samplerConfig, options);
+                } else {
+                    Completion completion = generateText(messages, samplerConfig, options, sink::isCancelled, text -> emit(sink, text));
 
-                // The reason and the usage are only known at the end, so they follow the text
-                sink.next(toResponse(new AssistantMessage(""), completion));
+                    // The reason and the usage are only known at the end, so they follow the text
+                    sink.next(toResponse(new AssistantMessage(""), completion));
+                }
+
                 sink.complete();
 
             } catch (Exception e) {
                 sink.error(e);
             }
         });
+    }
+
+    /**
+     * Stream the reply while the model may call tools. Text that could be a tool call waits until the model is
+     * done, and comes last, together with the calls that it makes.
+     */
+    private void streamWithTools(
+            FluxSink<ChatResponse> sink,
+            List<LlmMessage> messages,
+            LlamaSampler.SamplerConfig samplerConfig,
+            LlamaFFMChatOptions options) {
+
+        ToolCallingEngine toolEngine = new ToolCallingEngine(llmService, modelHandle, callbacksByName(options));
+        ToolCallTextFilter filter = new ToolCallTextFilter();
+        StringBuilder output = new StringBuilder();
+
+        Completion completion = generateText(toolEngine.withToolDefinitions(messages), samplerConfig, options, sink::isCancelled, text -> {
+            output.append(text);
+            emit(sink, filter.accept(text));
+        });
+
+        // The calls are read from the whole reply, because the text before one can show that it is only an example
+        AssistantMessage rest = AssistantMessage.builder()
+                .content(filter.held())
+                .toolCalls(toolEngine.toAssistantMessage(output.toString()).getToolCalls())
+                .build();
+        sink.next(toResponse(rest, completion));
+    }
+
+    /**
+     * Send text to the stream, unless it is empty because a character or a possible stop sequence is incomplete
+     */
+    private static void emit(FluxSink<ChatResponse> sink, String text) {
+        if (!text.isEmpty()) {
+            sink.next(new ChatResponse(List.of(new Generation(new AssistantMessage(text)))));
+        }
     }
 
     private static boolean hasTools(LlamaFFMChatOptions options) {

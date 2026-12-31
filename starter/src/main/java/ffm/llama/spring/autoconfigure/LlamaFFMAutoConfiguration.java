@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.PropertySource;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.util.StringUtils;
 
@@ -56,6 +58,14 @@ public class LlamaFFMAutoConfiguration {
                 ? service.loadModel(properties.getModelPath(), config)
                 : service.loadModel(properties.getModelPath(), config, properties.getPoolSize());
     }
+
+    /**
+     * Defaults for properties of Spring AI. A property source added this way comes last, so the application's settings win.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(OnChatModel.class)
+    @PropertySource("classpath:ffm/llama/spring/autoconfigure/defaults.properties")
+    static class ToolCallDefaults {}
 
     /**
      * Matches when the model path is set and spring.ai.model.* does not select another provider

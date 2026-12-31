@@ -13,10 +13,16 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.model.chat.client.autoconfigure.ChatClientAutoConfiguration;
+import org.springframework.ai.model.tool.DefaultToolCallingManager;
+import org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfiguration;
+import org.springframework.ai.model.tool.autoconfigure.ToolCallingProperties;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -118,6 +124,29 @@ class LlamaFFMAutoConfigurationTest {
                         assertThat(config.getValue().isEmbeddings()).isTrue();
                         assertThat(context.getBean(LlamaFFMEmbeddingModel.class).getDefaultOptions().getTruncate()).isTrue();
                     });
+        }
+
+        @Test
+        @DisplayName("Should allow 10 calls per tool, unless the application sets a limit or uses another chat model")
+        void shouldLimitToolCalls() {
+            when(service.loadModel(anyString(), any())).thenReturn("chat.gguf");
+            ApplicationContextRunner withTools = withService
+                    .withConfiguration(AutoConfigurations.of(ToolCallingAutoConfiguration.class))
+                    .withPropertyValues(CHAT_PATH);
+            String limit = "spring.ai.tools.limits.max-calls-per-tool-default";
+
+            withTools.run(context -> assertThat(callsPerTool(context)).isEqualTo(10));
+            withTools.withPropertyValues(limit + "=25").run(context -> assertThat(callsPerTool(context)).isEqualTo(25));
+            withTools.withInitializer(context -> context.getEnvironment().getPropertySources().addLast(
+                            new SystemEnvironmentPropertySource("test-systemEnvironment",
+                                    Map.of("SPRING_AI_TOOLS_LIMITS_MAXCALLSPERTOOLDEFAULT", "30"))))
+                    .run(context -> assertThat(callsPerTool(context)).isEqualTo(30));
+            withTools.withPropertyValues("spring.ai.model.chat=ollama")
+                    .run(context -> assertThat(callsPerTool(context)).isEqualTo(DefaultToolCallingManager.DEFAULT_MAX_CALLS_PER_TOOL));
+        }
+
+        private static Integer callsPerTool(ApplicationContext context) {
+            return context.getBean(ToolCallingProperties.class).getLimits().getMaxCallsPerToolDefault();
         }
 
         @Test

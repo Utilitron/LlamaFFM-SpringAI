@@ -7,71 +7,14 @@
 
 LlamaFFM-SpringAI provides a Spring AI `ChatModel` and `EmbeddingModel` on top of [LlamaFFM](https://github.com/Utilitron/LlamaFFM), which calls llama.cpp from Java without JNI.
 
-```java
-try (var llm = new LlmService()) {
-    String model = llm.loadModel("/path/to/model.gguf");
-    var options = LlamaFFMChatOptions.builder().maxTokens(500).build();
-    var chatModel = new LlamaFFMChatModel(llm, model, options);
-
-    String answer = ChatClient.create(chatModel)
-        .prompt("Why is the sky blue?")
-        .call()
-        .content();
-    System.out.println(answer);
-}
-```
-
-- **Chat**, all at once or streamed
-- **Tool calling** through `ChatClient`
-- **Embeddings** for vector stores and RAG
-
-## Which Version Do I Need?
-
-| Spring AI | LlamaFFM-SpringAI | Branch |
-|-----------|-------------------|--------|
-| 2.1.x (built against 2.1.1) | [2.1.0](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v2.1.0) | `main` |
-| 1.1.x (built against 1.1.8) | [1.1.0](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v1.1.0) | `release/1.x` |
-
-Both need JDK 22 or later.
-
-## Installation
-
-**1. Set up LlamaFFM 1.0.0 and llama.cpp build b13741.** Follow the [LlamaFFM quick start](https://github.com/Utilitron/LlamaFFM#quick-start) to check that they work, then [add LlamaFFM to your local Maven repository](https://github.com/Utilitron/LlamaFFM#add-it-to-your-project).
-
-**2. Add the adapter.** It is not on Maven Central yet. Download `LlamaFFM-SpringAI-2.1.0.jar` from the [2.1.0 release](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v2.1.0) and install it the same way:
-
-```bash
-mvn org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file -Dfile=LlamaFFM-SpringAI-2.1.0.jar
-```
-
-```xml
-<dependency>
-    <groupId>io.github.utilitron</groupId>
-    <artifactId>LlamaFFM-SpringAI</artifactId>
-    <version>2.1.0</version>
-</dependency>
-```
-
-To build the next version, `2.1.1-SNAPSHOT`, run `mvn install` in this repository. It needs LlamaFFM `1.1.0-SNAPSHOT`, built the same way from its `main` branch.
-
-## Using It in a Spring Boot App
-
-The next version, `2.1.1-SNAPSHOT`, has a starter. Until it is released, run `mvn install` in [LlamaFFM](https://github.com/Utilitron/LlamaFFM) and then in this repository, and add:
-
-```xml
-<dependency>
-    <groupId>io.github.utilitron</groupId>
-    <artifactId>LlamaFFM-SpringAI-Starter</artifactId>
-    <version>2.1.1-SNAPSHOT</version>
-</dependency>
-```
+Add the Spring Boot starter and point it at a model file:
 
 ```properties
 spring.ai.llamaffm.chat.model-path=/path/to/model.gguf
 spring.ai.llamaffm.chat.max-tokens=500
 ```
 
-Then inject Spring AI's `ChatClient.Builder`, or `LlamaFFMChatModel` itself:
+Then use Spring AI as usual:
 
 ```java
 @RestController
@@ -90,6 +33,41 @@ class ChatController {
 }
 ```
 
+llama.cpp comes with it, so there is nothing else to install.
+
+- **Chat**, all at once or streamed
+- **Tool calling** through `ChatClient`, also while streaming
+- **Embeddings** for vector stores and RAG
+
+## Which Version Do I Need?
+
+| Spring AI | LlamaFFM-SpringAI | Branch |
+|-----------|-------------------|--------|
+| 2.1.x (built against 2.1.1) | 2.2.0 | `main` |
+| 1.1.x (built against 1.1.8) | 1.2.0 | `release/1.x` |
+
+Both need JDK 22 or later.
+
+## Installation
+
+```xml
+<dependency>
+    <groupId>io.github.utilitron</groupId>
+    <artifactId>LlamaFFM-SpringAI-Starter</artifactId>
+    <version>2.2.0</version>
+</dependency>
+```
+
+The starter brings in the adapter, LlamaFFM and llama.cpp. See the [supported platforms](https://github.com/Utilitron/LlamaFFM#supported-platforms). To use only the adapter, without Spring Boot, take `LlamaFFM-SpringAI` instead.
+
+Start your app with `--enable-native-access=ALL-UNNAMED` to avoid Java's warning about native code.
+
+To build this repository yourself, run `mvn install`.
+
+## Using the Starter
+
+Set `model-path` as [above](#llamaffm-springai), then inject Spring AI's `ChatClient.Builder`, or `LlamaFFMChatModel` itself. Set `max-tokens` too. Without it, a model that never ends its reply keeps generating.
+
 For embeddings, set `spring.ai.llamaffm.embedding.model-path` and inject `EmbeddingModel`. The model is loaded when the app starts and freed when it stops.
 
 | Properties | For |
@@ -104,28 +82,21 @@ If the app has starters for several providers, choose this one with `spring.ai.m
 
 ### Without the Starter
 
-In 2.1.0, declare the beans yourself:
+With only the adapter, create the models yourself:
 
 ```java
-@Configuration
-class LlamaConfig {
+try (var llm = new LlmService()) {
+    String model = llm.loadModel("/path/to/model.gguf");
+    var options = LlamaFFMChatOptions.builder().maxTokens(500).build();
+    var chatModel = new LlamaFFMChatModel(llm, model, options);
 
-    @Bean
-    LlmService llmService() {
-        return new LlmService();
-    }
-
-    @Bean
-    LlamaFFMChatModel chatModel(LlmService llm) {
-        String model = llm.loadModel("/path/to/model.gguf");
-        return new LlamaFFMChatModel(llm, model, LlamaFFMChatOptions.builder().maxTokens(500).build());
-    }
+    String answer = ChatClient.create(chatModel)
+        .prompt("Why is the sky blue?")
+        .call()
+        .content();
+    System.out.println(answer);
 }
 ```
-
-Spring closes `LlmService` when the app stops, which frees the model.
-
-Set `maxTokens`. Without it, a model that never ends its reply keeps generating.
 
 ## Tool Calling
 
@@ -148,13 +119,13 @@ ChatClient.create(chatModel)
 
 As in other Spring AI 2 models, `LlamaFFMChatModel` returns the model's tool calls and `ChatClient` runs them. Calling the model directly does not execute tools.
 
-From `2.1.1-SNAPSHOT` on, `stream` sends the answer as it is written, also with tools. Text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end. In 2.1.0, a streamed reply with tools always arrives in one piece.
+`stream` sends the answer as it is written, also with tools. Text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end.
 
 Small models sometimes call the same tool over and over. With the starter, a reply can call each tool 10 times. To change that, set `spring.ai.tools.limits.max-calls-per-tool-default`. Without the starter, Spring AI's own limit of 40 applies.
 
 ## Finish Reasons and Token Usage
 
-From `2.1.1-SNAPSHOT` on, a `ChatResponse` says why the reply ended and how many tokens it took:
+A `ChatResponse` says why the reply ended and how many tokens it took:
 
 ```java
 ChatResponse response = chatModel.call(new Prompt("Why is the sky blue?"));
@@ -166,7 +137,7 @@ When streaming, the last `ChatResponse` has them. `LENGTH` means that the reply 
 
 ## Embeddings
 
-Load an embedding model with embeddings turned on:
+With the starter, set `spring.ai.llamaffm.embedding.model-path`. Without it, load an embedding model with embeddings turned on:
 
 ```java
 String model = llm.loadModel("/path/to/embedding-model.gguf",

@@ -150,6 +150,8 @@ As in other Spring AI 2 models, `LlamaFFMChatModel` returns the model's tool cal
 
 From `2.1.1-SNAPSHOT` on, `stream` sends the answer as it is written, also with tools. Text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end. In 2.1.0, a streamed reply with tools always arrives in one piece.
 
+Small models sometimes call the same tool over and over. With the starter, a reply can call each tool 10 times. To change that, set `spring.ai.tools.limits.max-calls-per-tool-default`. Without the starter, Spring AI's own limit of 40 applies.
+
 ## Finish Reasons and Token Usage
 
 From `2.1.1-SNAPSHOT` on, a `ChatResponse` says why the reply ended and how many tokens it took:

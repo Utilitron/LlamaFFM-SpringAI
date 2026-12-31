@@ -131,6 +131,39 @@ class LlamaFFMChatModelTest {
         assertReported("TOOL_CALLS", 10, 1, response);
     }
 
+    @Test
+    @DisplayName("Streaming ChatClient should pass on the text before a tool call and the answer as they are written")
+    void shouldStreamTextAroundToolCalls() {
+        replies.add(List.of("Let me ", "check. ", TOOL_CALLS));
+        replies.add(List.of("Both ", "sunny"));
+
+        List<ChatResponse> chunks = ChatClient.create(model).prompt().user("Weather?").tools(weather)
+                .stream().chatResponse().collectList().block();
+
+        assertEquals(List.of("Let me ", "check. ", "Both ", "sunny", ""), texts(chunks));
+        assertToolRound();
+        // The usage covers both replies
+        assertReported("STOP", 20, 5, chunks.getLast());
+        assertTrue(conversations.get(1).stream().anyMatch(m -> m.content().startsWith("Let me check. <tool_call>")),
+                "The model should see its whole reply");
+    }
+
+    @Test
+    @DisplayName("Streaming with tools should deliver an answer that only looks like a tool call")
+    void shouldStreamAnswerThatLooksLikeCall() {
+        replies.add(List.of("Use ", "a[", "0", "]"));
+
+        List<ChatResponse> chunks = model.stream(new Prompt("How?", LlamaFFMChatOptions.builder()
+                .toolCallbacks(List.of(weather)).build())).collectList().block();
+
+        assertEquals(List.of("Use ", "a", "[0]"), texts(chunks));
+        assertFalse(chunks.getLast().hasToolCalls());
+    }
+
+    private static List<String> texts(List<ChatResponse> chunks) {
+        return chunks.stream().map(chunk -> chunk.getResult().getOutput().getText()).toList();
+    }
+
     private void assertToolRound() {
         assertEquals(List.of("Oslo", "Rome"), toolInputs);
         assertInstanceOf(LlmMessageWithTools.class, conversations.getFirst().getFirst());
@@ -151,7 +184,7 @@ class LlamaFFMChatModelTest {
 
         assertEquals("ab", model.call(prompt).getResult().getOutput().getText());
         List<ChatResponse> chunks = model.stream(prompt).collectList().block();
-        assertEquals(List.of("a", "b", ""), chunks.stream().map(c -> c.getResult().getOutput().getText()).toList());
+        assertEquals(List.of("a", "b", ""), texts(chunks));
         assertEquals(4, tokensGenerated);
     }
 

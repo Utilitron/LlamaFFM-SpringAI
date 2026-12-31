@@ -1,16 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd"
+         child.project.url.inherit.append.path="false">
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>io.github.utilitron</groupId>
-    <artifactId>LlamaFFM-SpringAI</artifactId>
+    <artifactId>LlamaFFM-SpringAI-Parent</artifactId>
     <version>1.1.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
 
-    <name>LlamaFFM Spring AI Adapter</name>
-    <description>Spring AI 1.x chat and embedding models that run on llama.cpp through LlamaFFM</description>
+    <name>LlamaFFM Spring AI Parent</name>
+    <description>Shared build settings of the LlamaFFM adapter and starter for Spring AI 1.x</description>
     <url>https://github.com/Utilitron/LlamaFFM-SpringAI</url>
+
+    <modules>
+        <module>adapter</module>
+        <module>starter</module>
+    </modules>
 
     <licenses>
         <license>
@@ -27,7 +34,9 @@
         </developer>
     </developers>
 
-    <scm>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
         <connection>scm:git:https://github.com/Utilitron/LlamaFFM-SpringAI.git</connection>
         <developerConnection>scm:git:git@github.com:Utilitron/LlamaFFM-SpringAI.git</developerConnection>
         <url>https://github.com/Utilitron/LlamaFFM-SpringAI</url>
@@ -37,6 +46,8 @@
         <maven.compiler.release>22</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring.ai.version>1.1.8</spring.ai.version>
+        <spring.boot.version>3.5.15</spring.boot.version>
+        <llamaffm.version>1.1.0-SNAPSHOT</llamaffm.version>
         <junit.version>6.0.3</junit.version>
         <mockito.version>5.23.0</mockito.version>
     </properties>
@@ -52,37 +63,14 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+
+            <dependency>
+                <groupId>io.github.utilitron</groupId>
+                <artifactId>LlamaFFM</artifactId>
+                <version>${llamaffm.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
-
-    <dependencies>
-        <!-- Spring AI Core -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-client-chat</artifactId>
-        </dependency>
-
-        <!-- LlamaFFM -->
-        <dependency>
-            <groupId>io.github.utilitron</groupId>
-            <artifactId>LlamaFFM</artifactId>
-            <version>1.0.0</version>
-        </dependency>
-
-        <!-- Test -->
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <version>${junit.version}</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-core</artifactId>
-            <version>${mockito.version}</version>
-            <scope>test</scope>
-        </dependency>
-    </dependencies>
 
     <build>
         <plugins>

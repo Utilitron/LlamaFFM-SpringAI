@@ -9,11 +9,13 @@ import ffm.llama.spring.toolcalls.parsers.*;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
+import org.springframework.ai.support.UsageCalculator;
 import org.springframework.ai.tool.ToolCallback;
 
 import java.util.*;
@@ -65,63 +67,79 @@ public class ToolCallingEngine {
     }
 
     /**
-     * Execute tool calling workflow with template-aware tool injection
+     * Describe the tools to the model, run the tools it calls, and let it answer with their results.
+     * With internal tool execution turned off, return its calls instead.
      *
-     * @param messages       Initial conversation messages
-     * @param generator      Generates the reply to a conversation, applying the sampling, token and stop settings
-     * @param options        Chat options (must be ToolCallingChatOptions)
-     * @param toolContextMap Context map to pass to tool callbacks
-     * @return Final ChatResponse after tool execution
+     * @param messages  Initial conversation messages
+     * @param generator Generates the reply to a conversation, applying the sampling, token and stop settings
+     * @param options   Chat options, with the context for the tools
+     * @return The model's last reply, with the token usage of all its replies
      */
-    public ChatResponse executeToolCalling(
+    public ChatResponse generate(
             List<LlmMessage> messages,
-            Function<List<LlmMessage>, String> generator,
-            ChatOptions options,
-            Map<String, Object> toolContextMap) {
-
-        if (!(options instanceof ToolCallingChatOptions toolOptions)) {
-            throw new IllegalArgumentException("Tool calling requires ToolCallingChatOptions");
-        }
-
-        // Prepare tool definitions once
-        String toolsJson = formatToolsAsJson(toolCallbacks);
+            Function<List<LlmMessage>, ChatResponse> generator,
+            ToolCallingChatOptions options) {
 
         // Wrap the first system message with the Tools interface to trigger native injection
         List<LlmMessage> conversationHistory = new ArrayList<>(messages);
-        injectToolsInterface(conversationHistory, toolsJson);
+        injectToolsInterface(conversationHistory, formatToolsAsJson(toolCallbacks));
+
+        boolean runTools = ToolCallingChatOptions.isInternalToolExecutionEnabled(options);
+        ChatResponse previous = null;
 
         // Agentic loop
-        int iteration = 0;
-        while (iteration < MAX_ITERATIONS) {
-            iteration++;
-
+        for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
             // Generate response
-            String assistantResponse = generator.apply(conversationHistory);
+            ChatResponse response = withUsageOf(previous, generator.apply(conversationHistory));
+            String text = response.getResult().getOutput().getText();
 
             // Parse tool calls
-            List<ToolCall> toolCalls = parser.parseToolCalls(withoutThinking(assistantResponse));
+            List<ToolCall> toolCalls = parser.parseToolCalls(withoutThinking(text));
 
-            if (toolCalls.isEmpty()) {
-                return new ChatResponse(List.of(new Generation(new AssistantMessage(assistantResponse))));
-            }
+            if (toolCalls.isEmpty()) return response;
+            if (!runTools) return withToolCalls(response, toolCalls);
 
             // Add assistant message with tool call intent
-            conversationHistory.add(new ChatMessage(MessageRole.ASSISTANT, assistantResponse));
-
-            // Build the ToolContext from the Map
-            ToolContext toolContext = new ToolContext(toolContextMap);
+            conversationHistory.add(new ChatMessage(MessageRole.ASSISTANT, text));
 
             // Execute tool calls with context
-            List<ToolResponseMessage.ToolResponse> toolResponses = executeTools(toolCalls, toolContext);
+            List<ToolResponseMessage.ToolResponse> toolResponses = executeTools(toolCalls, new ToolContext(options.getToolContext()));
 
             // Add tool results back to history
             Message springToolMsg = ToolResponseMessage.builder().responses(toolResponses).build();
 
             conversationHistory.addAll(MessageTranslator.translate(List.of(springToolMsg)));
+            previous = response;
         }
 
         // Max iterations reached
         throw new IllegalStateException("Tool calling exceeded maximum iterations (" + MAX_ITERATIONS + ")");
+    }
+
+    /**
+     * Add the token usage of the previous reply
+     */
+    private static ChatResponse withUsageOf(ChatResponse previous, ChatResponse response) {
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model(response.getMetadata().getModel())
+                .usage(UsageCalculator.getCumulativeUsage(response.getMetadata().getUsage(), previous))
+                .build();
+        return new ChatResponse(response.getResults(), metadata);
+    }
+
+    /**
+     * Add the tool calls for the application to run.
+     * The text keeps the raw output, so the model sees its own call when the history comes back.
+     */
+    private static ChatResponse withToolCalls(ChatResponse response, List<ToolCall> toolCalls) {
+        AssistantMessage message = AssistantMessage.builder()
+                .content(response.getResult().getOutput().getText())
+                .toolCalls(toolCalls.stream()
+                        .map(call -> new AssistantMessage.ToolCall(UUID.randomUUID().toString(), "function", call.name(), call.arguments()))
+                        .toList())
+                .build();
+        ChatGenerationMetadata metadata = ChatGenerationMetadata.builder().finishReason("TOOL_CALLS").build();
+        return new ChatResponse(List.of(new Generation(message, metadata)), response.getMetadata());
     }
 
     /**

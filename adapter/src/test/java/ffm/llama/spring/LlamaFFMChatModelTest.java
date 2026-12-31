@@ -5,11 +5,14 @@ import ffm.llama.message.LlmMessage;
 import ffm.llama.message.LlmMessageWithTools;
 import ffm.llama.message.MessageRole;
 import ffm.llama.service.LlmService;
+import ffm.llama.session.GenerationResult;
+import ffm.llama.session.GenerationResult.FinishReason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.function.FunctionToolCallback;
@@ -18,10 +21,12 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.Map;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -62,18 +67,24 @@ class LlamaFFMChatModelTest {
         when(service.getModelInfo(anyString())).thenReturn(info);
         doAnswer(invocation -> {
             conversations.add(List.copyOf(invocation.<List<LlmMessage>>getArgument(1)));
-            Consumer<String> callback = invocation.getArgument(3);
-            try {
-                for (String token : replies.remove()) {
-                    tokensGenerated++;
-                    callback.accept(token);
+            int maxTokens = invocation.getArgument(3);
+            Predicate<String> callback = invocation.getArgument(4);
+            int generated = 0;
+            FinishReason reason = FinishReason.END_OF_GENERATION;
+            for (String token : replies.remove()) {
+                tokensGenerated++;
+                generated++;
+                if (!callback.test(token)) {
+                    reason = FinishReason.CALLBACK;
+                    break;
                 }
-            } catch (RuntimeException e) {
-                // LlmService wraps whatever the callback throws
-                throw new RuntimeException("Generation failed", new RuntimeException("Generation failed", e));
+                if (generated == maxTokens) {
+                    reason = FinishReason.MAX_TOKENS;
+                    break;
+                }
             }
-            return null;
-        }).when(service).generateStreaming(anyString(), any(), any(), any());
+            return new GenerationResult(10, generated, reason);
+        }).when(service).generateStreaming(anyString(), any(), any(), anyInt(), any());
 
         model = new LlamaFFMChatModel(service, "/models/test.gguf",
                 LlamaFFMChatOptions.builder().minP(0.1f).seed(7).build());
@@ -111,6 +122,15 @@ class LlamaFFMChatModelTest {
         assertToolRound();
     }
 
+    @Test
+    @DisplayName("Should report a tool call as the finish reason")
+    void shouldReportToolCalls() {
+        replies.add(List.of(TOOL_CALLS));
+        ChatResponse response = model.call(new Prompt("hi", LlamaFFMChatOptions.builder().toolCallbacks(List.of(weather)).build()));
+        assertEquals(2, response.getResult().getOutput().getToolCalls().size());
+        assertReported("TOOL_CALLS", 10, 1, response);
+    }
+
     private void assertToolRound() {
         assertEquals(List.of("Oslo", "Rome"), toolInputs);
         assertInstanceOf(LlmMessageWithTools.class, conversations.getFirst().getFirst());
@@ -130,7 +150,8 @@ class LlamaFFMChatModelTest {
         Prompt prompt = new Prompt("hi", LlamaFFMChatOptions.builder().maxTokens(2).build());
 
         assertEquals("ab", model.call(prompt).getResult().getOutput().getText());
-        assertEquals(2, model.stream(prompt).collectList().block().size());
+        List<ChatResponse> chunks = model.stream(prompt).collectList().block();
+        assertEquals(List.of("a", "b", ""), chunks.stream().map(c -> c.getResult().getOutput().getText()).toList());
         assertEquals(4, tokensGenerated);
     }
 
@@ -142,6 +163,27 @@ class LlamaFFMChatModelTest {
 
         assertEquals("a", model.call(prompt).getResult().getOutput().getText());
         assertEquals(3, tokensGenerated);
+    }
+
+    @Test
+    @DisplayName("Should report why the reply ended, and its tokens")
+    void shouldReportFinishReasonAndUsage() {
+        LlamaFFMChatOptions options = LlamaFFMChatOptions.builder().maxTokens(2).stopSequences(List.of("END")).build();
+        for (var expected : Map.of(List.of("a"), "STOP", List.of("a", "b", "c"), "LENGTH", List.of("a", "END"), "STOP").entrySet()) {
+            replies.add(expected.getKey());
+            replies.add(expected.getKey());
+            int tokens = Math.min(2, expected.getKey().size());
+            Prompt prompt = new Prompt("hi", options);
+            assertReported(expected.getValue(), 10, tokens, model.call(prompt));
+            assertReported(expected.getValue(), 10, tokens, model.stream(prompt).blockLast());
+        }
+    }
+
+    private static void assertReported(String finishReason, int promptTokens, int completionTokens, ChatResponse response) {
+        assertEquals(finishReason, response.getResult().getMetadata().getFinishReason());
+        assertEquals("test.gguf", response.getMetadata().getModel());
+        assertEquals(promptTokens, response.getMetadata().getUsage().getPromptTokens());
+        assertEquals(completionTokens, response.getMetadata().getUsage().getCompletionTokens());
     }
 
     @Test

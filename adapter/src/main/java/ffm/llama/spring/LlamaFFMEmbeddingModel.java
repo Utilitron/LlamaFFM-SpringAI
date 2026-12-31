@@ -2,7 +2,8 @@ package ffm.llama.spring;
 
 import ffm.llama.service.LlmService;
 import ffm.llama.spring.utils.ModelHandle;
-import org.springframework.ai.chat.metadata.EmptyUsage;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.*;
 
@@ -97,7 +98,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
         }
 
         // Use model filename in metadata
-        EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata(modelHandle.getFileName(), new EmptyUsage(), metadataMap);
+        EmbeddingResponseMetadata metadata = new EmbeddingResponseMetadata(modelHandle.getFileName(), countTokens(inputs, mergedOptions), metadataMap);
 
         return new EmbeddingResponse(embeddings, metadata);
     }
@@ -117,9 +118,7 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
     private Embedding embedText(String text, int index, ModelHandle modelHandle, EmbeddingOptions options) {
         try {
             // TODO: extend LlmService.embed to accept EmbeddingOptions (pooling, context size)
-            boolean truncate = options instanceof LlamaFFMEmbeddingOptions llamaOptions
-                    && Boolean.TRUE.equals(llamaOptions.getTruncate());
-            float[] vector = llmService.embed(modelHandle.getFileName(), text, truncate);
+            float[] vector = llmService.embed(modelHandle.getFileName(), text, isTruncate(options));
 
             validateDimensions(vector, options);
 
@@ -128,6 +127,20 @@ public class LlamaFFMEmbeddingModel extends AbstractEmbeddingModel {
         } catch (Exception e) {
             throw new RuntimeException("Failed to embed text: " + preview(text), e);
         }
+    }
+
+    private static boolean isTruncate(EmbeddingOptions options) {
+        return options instanceof LlamaFFMEmbeddingOptions llamaOptions && Boolean.TRUE.equals(llamaOptions.getTruncate());
+    }
+
+    /**
+     * Count the tokens the model read. Truncated text counts up to the batch size, where LlmService cuts it off.
+     */
+    private Usage countTokens(List<String> inputs, EmbeddingOptions options) {
+        String model = modelHandle.getFileName();
+        int limit = isTruncate(options) ? llmService.getModelInfo(model).modelConfig().getBatchSize() : Integer.MAX_VALUE;
+        int tokens = inputs.stream().mapToInt(text -> Math.min(limit, llmService.countTokens(model, text))).sum();
+        return new DefaultUsage(tokens, 0);
     }
 
     /**

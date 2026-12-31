@@ -2,11 +2,16 @@ package ffm.llama.spring;
 
 import ffm.llama.sampling.LlamaSampler;
 import ffm.llama.service.LlmService;
+import ffm.llama.session.GenerationResult;
 import ffm.llama.message.LlmMessage;
 
 import ffm.llama.spring.toolcalls.ToolCallingEngine;
 import ffm.llama.spring.utils.ModelHandle;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.DefaultUsage;
+import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
@@ -21,7 +26,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -33,6 +37,7 @@ import java.util.function.Consumer;
  * - Streaming responses
  * - Tool/function calling: returns the model's tool calls, which ChatClient executes
  * - Stop sequences
+ * - Finish reasons and token usage
  * - Temperature, top-p, top-k, min-p sampling
  */
 public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
@@ -92,21 +97,18 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map ChatOptions to SamplerConfig
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
-        GenerationConfig genConfig = new GenerationConfig(options);
-
         // With tools, describe them to the model and return any calls it makes
         if (hasTools(options)) {
             ToolCallingEngine toolEngine = new ToolCallingEngine(llmService, modelHandle, callbacksByName(options));
-            String output = generateWithStopSequences(toolEngine.withToolDefinitions(messages), samplerConfig, genConfig);
-            return new ChatResponse(List.of(new Generation(toolEngine.toAssistantMessage(output))));
+            StringBuilder output = new StringBuilder();
+            Completion completion = generateText(toolEngine.withToolDefinitions(messages), samplerConfig, options, () -> false, output::append);
+            return toResponse(toolEngine.toAssistantMessage(output.toString()), completion);
         }
 
         // Standard generation without tools
-        String content = generateWithStopSequences(messages, samplerConfig, genConfig);
-
-        // Wrap in Spring AI response
-        Generation generation = new Generation(new AssistantMessage(content));
-        return new ChatResponse(List.of(generation));
+        StringBuilder content = new StringBuilder();
+        Completion completion = generateText(messages, samplerConfig, options, () -> false, content::append);
+        return toResponse(new AssistantMessage(content.toString()), completion);
     }
 
     @Override
@@ -125,18 +127,17 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map to sampler config
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
-        // Extract stop sequences and token limit
-        GenerationConfig genConfig = new GenerationConfig(options);
-
         return Flux.create(sink -> {
             try {
-                generateText(messages, samplerConfig, genConfig, sink::isCancelled, text -> {
+                Completion completion = generateText(messages, samplerConfig, options, sink::isCancelled, text -> {
                     // Empty while a character or a possible stop sequence is incomplete
                     if (!text.isEmpty()) {
                         sink.next(new ChatResponse(List.of(new Generation(new AssistantMessage(text)))));
                     }
                 });
 
+                // The reason and the usage are only known at the end, so they follow the text
+                sink.next(toResponse(new AssistantMessage(""), completion));
                 sink.complete();
 
             } catch (Exception e) {
@@ -158,66 +159,46 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     }
 
     /**
-     * Generate text with stop sequence support
-     */
-    private String generateWithStopSequences(
-            List<LlmMessage> messages,
-            LlamaSampler.SamplerConfig samplerConfig,
-            GenerationConfig config) {
-
-        StringBuilder result = new StringBuilder();
-        generateText(messages, samplerConfig, config, () -> false, result::append);
-        return result.toString();
-    }
-
-    /**
      * Generate text up to the first stop sequence, the token limit, or cancellation
      */
-    private void generateText(
+    private Completion generateText(
             List<LlmMessage> messages,
             LlamaSampler.SamplerConfig samplerConfig,
-            GenerationConfig config,
+            ChatOptions options,
             BooleanSupplier cancelled,
             Consumer<String> output) {
 
-        StopSequenceFilter filter = new StopSequenceFilter(config.stopSequences());
-        AtomicInteger tokenCount = new AtomicInteger();
+        StopSequenceFilter filter = new StopSequenceFilter(options.getStopSequences());
+        // LlmService takes 0 for no limit
+        int maxTokens = options.getMaxTokens() != null ? Math.max(1, options.getMaxTokens()) : 0;
 
-        generateUntilStopped(messages, samplerConfig, token -> {
-            if (cancelled.getAsBoolean()) {
-                throw new StopGenerationException();
-            }
-
+        GenerationResult result = llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, maxTokens, token -> {
+            if (cancelled.getAsBoolean()) return false;
             output.accept(filter.accept(RESPONSE_MARKERS.contains(token) ? "" : token));
-
-            // The callback runs once per token
-            if (filter.isStopped() || config.limitReached(tokenCount.incrementAndGet())) {
-                throw new StopGenerationException();
-            }
+            return !filter.isStopped();
         });
-
         output.accept(filter.finish());
+
+        // A stop sequence can also complete with the last token that the limit allows
+        boolean cutOff = !filter.isStopped() && switch (result.finishReason()) {
+            case MAX_TOKENS, CONTEXT_FULL -> true;
+            case END_OF_GENERATION, CALLBACK -> false;
+        };
+        return new Completion(cutOff ? "LENGTH" : "STOP", new DefaultUsage(result.promptTokens(), result.generatedTokens()));
     }
 
     /**
-     * Generate until the model finishes or the callback throws {@link StopGenerationException}.
-     * LlmService wraps exceptions thrown by the callback, so look for it in the cause chain.
+     * Wrap a reply in Spring AI's response, with its finish reason and token usage
      */
-    private void generateUntilStopped(
-            List<LlmMessage> messages,
-            LlamaSampler.SamplerConfig samplerConfig,
-            Consumer<String> callback) {
-
-        try {
-            llmService.generateStreaming(modelHandle.getFileName(), messages, samplerConfig, callback);
-        } catch (RuntimeException e) {
-            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-                if (cause instanceof StopGenerationException) {
-                    return;
-                }
-            }
-            throw e;
-        }
+    private ChatResponse toResponse(AssistantMessage message, Completion completion) {
+        ChatGenerationMetadata generationMetadata = ChatGenerationMetadata.builder()
+                .finishReason(message.hasToolCalls() ? "TOOL_CALLS" : completion.finishReason())
+                .build();
+        ChatResponseMetadata metadata = ChatResponseMetadata.builder()
+                .model(modelHandle.getFileName())
+                .usage(completion.usage())
+                .build();
+        return new ChatResponse(List.of(new Generation(message, generationMetadata)), metadata);
     }
 
     /**
@@ -233,25 +214,7 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
     }
 
     /**
-     * Internal exception to signal stop generation
+     * How a reply ended, and its token counts
      */
-    private static class StopGenerationException extends RuntimeException {
-        // Marker exception for control flow
-    }
-
-    /**
-     * Configuration for generation constraints
-     */
-    private record GenerationConfig(Integer maxTokens, List<String> stopSequences) {
-        GenerationConfig(ChatOptions options) {
-            this(
-                    options != null ? options.getMaxTokens() : null,
-                    options != null ? options.getStopSequences() : null
-            );
-        }
-
-        boolean limitReached(int tokenCount) {
-            return maxTokens != null && tokenCount >= maxTokens;
-        }
-    }
+    private record Completion(String finishReason, Usage usage) {}
 }

@@ -7,7 +7,7 @@
 
 LlamaFFM-SpringAI provides a Spring AI `ChatModel` and `EmbeddingModel` on top of [LlamaFFM](https://github.com/Utilitron/LlamaFFM), which calls llama.cpp from Java without JNI.
 
-Add the Spring Boot starter and point it at a model file:
+Add the Spring Boot starter, set `LLAMA_LIB_PATH` to your llama.cpp library, and choose a model file:
 
 ```properties
 spring.ai.llamaffm.chat.model-path=/path/to/model.gguf
@@ -32,8 +32,6 @@ class ChatController {
     }
 }
 ```
-
-llama.cpp comes with it, so there is nothing else to install.
 
 - **Chat**, all at once or streamed
 - **Tool calling** through `ChatClient`, also while streaming
@@ -60,7 +58,15 @@ Both need JDK 22 or later.
 </dependency>
 ```
 
-The starter brings in the adapter, LlamaFFM and llama.cpp. See the [supported platforms](https://github.com/Utilitron/LlamaFFM#supported-platforms). To use only the adapter, without Spring Boot, take `LlamaFFM-SpringAI` instead.
+The starter brings in the adapter and LlamaFFM. To use only the adapter, without Spring Boot, take `LlamaFFM-SpringAI` instead.
+
+You bring your own llama.cpp build, for the CPU or your GPU. Set `LLAMA_LIB_PATH` to its library before you start the app:
+
+```bash
+export LLAMA_LIB_PATH=/path/to/libllama.so
+```
+
+The [LlamaFFM README](https://github.com/Utilitron/LlamaFFM) explains how to get llama.cpp and which builds work.
 
 Start your app with `--enable-native-access=ALL-UNNAMED` to avoid Java's warning about native code.
 

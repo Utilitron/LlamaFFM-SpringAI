@@ -60,7 +60,7 @@ Both need JDK 22 or later.
 
 The starter brings in the adapter and LlamaFFM. To use only the adapter, without Spring Boot, take `LlamaFFM-SpringAI` instead.
 
-You bring your own llama.cpp build, for the CPU or your GPU. Set `LLAMA_LIB_PATH` to its library before you start the app:
+Point LlamaFFM to your llama.cpp library before you start the app:
 
 ```bash
 export LLAMA_LIB_PATH=/path/to/libllama.so

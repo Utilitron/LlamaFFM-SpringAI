@@ -7,7 +7,7 @@
 
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM-SpringAI-Parent</artifactId>
-    <version>1.1.1-SNAPSHOT</version>
+    <version>1.2.0</version>
     <packaging>pom</packaging>
 
     <name>LlamaFFM Spring AI Parent</name>
@@ -47,7 +47,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring.ai.version>1.1.8</spring.ai.version>
         <spring.boot.version>3.5.15</spring.boot.version>
-        <llamaffm.version>1.1.0-SNAPSHOT</llamaffm.version>
+        <llamaffm.version>1.1.0</llamaffm.version>
         <junit.version>6.0.3</junit.version>
         <mockito.version>5.23.0</mockito.version>
     </properties>

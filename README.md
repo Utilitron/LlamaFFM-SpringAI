@@ -4,33 +4,27 @@ LlamaFFM SpringAI Adapter
 ## Requirements
 - JDK 22 or later
 - Spring AI 1.1.x (built against 1.1.8)
-- [LlamaFFM 1.0.0](https://github.com/Utilitron/LlamaFFM/releases/tag/v1.0.0), and the llama.cpp build it needs (b13741)
+- [LlamaFFM 1.1.0](https://github.com/Utilitron/LlamaFFM), pointed to your llama.cpp library. Its README says which builds work.
 
 ## Maven dependency
-Not on Maven Central yet. Install LlamaFFM 1.0.0 as its release page describes. Then download `LlamaFFM-SpringAI-1.1.0.jar` from the [1.1.0 release](https://github.com/Utilitron/LlamaFFM-SpringAI/releases/tag/v1.1.0) and add it to your local Maven repository:
-
-```bash
-mvn org.apache.maven.plugins:maven-install-plugin:3.1.4:install-file -Dfile=LlamaFFM-SpringAI-1.1.0.jar
-```
-
 ```xml
 <dependency>
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM-SpringAI</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
-To build the next version, `1.1.1-SNAPSHOT`, run `mvn install` in this repository. It needs LlamaFFM `1.1.0-SNAPSHOT`, built the same way from its `main` branch.
+It brings in LlamaFFM. To build this repository yourself, run `mvn install`.
 
 ## Spring Boot starter
-The next version, `1.1.1-SNAPSHOT`, has a starter. Until it is released, run `mvn install` in [LlamaFFM](https://github.com/Utilitron/LlamaFFM) and then in this repository, and add:
+For Spring Boot, take the starter instead. It brings in the adapter too:
 
 ```xml
 <dependency>
     <groupId>io.github.utilitron</groupId>
     <artifactId>LlamaFFM-SpringAI-Starter</artifactId>
-    <version>1.1.1-SNAPSHOT</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
@@ -72,7 +66,7 @@ If the app has starters for several providers, choose this one with `spring.ai.m
 
 ## Finish reasons and token usage
 
-From `1.1.1-SNAPSHOT` on, a `ChatResponse` says why the reply ended and how many tokens it took:
+From 1.2.0 on, a `ChatResponse` says why the reply ended and how many tokens it took:
 
 ```java
 ChatResponse response = chatModel.call(new Prompt("Why is the sky blue?"));
@@ -85,4 +79,4 @@ When streaming, the last `ChatResponse` has them. `LENGTH` means that the reply 
 With tools, the usage covers all of the model's replies.
 
 ## Streaming with tools
-From `1.1.1-SNAPSHOT` on, `stream` runs tools like `call` does. The answer is streamed, but text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end. To run tools yourself, turn `internalToolExecutionEnabled` off, and both methods return the model's tool calls.
+From 1.2.0 on, `stream` runs tools like `call` does. The answer is streamed, but text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end. To run tools yourself, turn `internalToolExecutionEnabled` off, and both methods return the model's tool calls.

@@ -26,7 +26,7 @@ jobs:
       - name: Download llama.cpp for the tests
         run: |
           mkdir "$RUNNER_TEMP/llama.cpp"
-          curl -sSfL https://github.com/ggml-org/llama.cpp/releases/download/b13741/llama-b13741-bin-ubuntu-x64.tar.gz | tar xz -C "$RUNNER_TEMP/llama.cpp" --strip-components=1
+          curl -sSfL https://github.com/ggml-org/llama.cpp/releases/download/b13885/llama-b13885-bin-ubuntu-x64.tar.gz | tar xz -C "$RUNNER_TEMP/llama.cpp" --strip-components=1
           echo "LLAMA_LIB_PATH=$RUNNER_TEMP/llama.cpp/libllama.so" >> "$GITHUB_ENV"
       - name: Test, sign and upload
         env:

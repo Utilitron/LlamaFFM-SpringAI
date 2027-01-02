@@ -8,6 +8,7 @@ import ffm.llama.message.LlmMessage;
 import ffm.llama.spring.toolcalls.ToolCallingEngine;
 import ffm.llama.spring.utils.ModelHandle;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.DefaultUsage;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -41,6 +43,7 @@ import java.util.function.Function;
  * - Tool/function calling, also while streaming
  * - Stop sequences
  * - Finish reasons and token usage
+ * - Thinking on or off, with the thoughts apart from the answer
  * - Temperature, top-p, top-k, min-p sampling
  */
 public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
@@ -114,6 +117,10 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map ChatOptions to SamplerConfig
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
+        if (options.getThinking() != null) {
+            return answerWithTemplate(prompt, samplerConfig, options, () -> false, (text, reasoning) -> {});
+        }
+
         Function<List<LlmMessage>, ChatResponse> generator = conversation -> {
             StringBuilder output = new StringBuilder();
             Completion completion = generateText(conversation, samplerConfig, options, () -> false, output::append);
@@ -140,7 +147,9 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
         return Flux.create(sink -> {
             try {
-                if (tools.isEmpty()) {
+                if (options.getThinking() != null) {
+                    streamWithThoughts(sink, prompt, samplerConfig, options);
+                } else if (tools.isEmpty()) {
                     Completion completion = generateText(messages, samplerConfig, options, sink::isCancelled, text -> emit(sink, text));
 
                     // The reason and the usage are only known at the end, so they follow the text
@@ -156,6 +165,46 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 if (!sink.isCancelled()) sink.error(e);
             }
         });
+    }
+
+    /**
+     * Answer through the model's own template, and run the tools that it calls
+     */
+    private ChatResponse answerWithTemplate(
+            Prompt prompt,
+            LlamaSampler.SamplerConfig samplerConfig,
+            LlamaFFMChatOptions options,
+            BooleanSupplier cancelled,
+            BiConsumer<String, String> output) {
+
+        Map<String, ToolCallback> tools = enabledTools(options);
+        TemplateChat chat = new TemplateChat(llmService, modelHandle.getFileName(), samplerConfig, options, tools.values());
+        Function<List<Message>, ChatResponse> generator = conversation -> {
+            TemplateChat.Reply reply = chat.answer(conversation, cancelled, output);
+            // Do not run the tools of a reply that nobody waits for
+            if (cancelled.getAsBoolean()) throw new CancellationException("The stream was cancelled");
+            return toResponse(reply.message(), new Completion(reply.cutOff() ? "LENGTH" : "STOP",
+                    new DefaultUsage(reply.result().promptTokens(), reply.result().generatedTokens())));
+        };
+        if (tools.isEmpty()) return generator.apply(prompt.getInstructions());
+        return new ToolCallingEngine(llmService, modelHandle, tools).runCalls(prompt.getInstructions(), generator, options);
+    }
+
+    /**
+     * Stream the thoughts and the answer as they are written. The last response has all the thoughts of the last
+     * reply, and its tool calls if the application runs them.
+     */
+    private void streamWithThoughts(FluxSink<ChatResponse> sink, Prompt prompt, LlamaSampler.SamplerConfig samplerConfig, LlamaFFMChatOptions options) {
+        ChatResponse response = answerWithTemplate(prompt, samplerConfig, options, sink::isCancelled, (text, reasoning) ->
+                sink.next(new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                        .content(text).properties(TemplateChat.reasoning(reasoning)).build())))));
+        AssistantMessage reply = response.getResult().getOutput();
+        AssistantMessage last = AssistantMessage.builder()
+                .content("")
+                .properties(TemplateChat.reasoning(reply.getMetadata().getOrDefault(TemplateChat.REASONING, "").toString()))
+                .toolCalls(reply.getToolCalls())
+                .build();
+        sink.next(new ChatResponse(List.of(new Generation(last, response.getResult().getMetadata())), response.getMetadata()));
     }
 
     /**

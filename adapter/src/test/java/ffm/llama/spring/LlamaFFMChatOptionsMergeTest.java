@@ -27,6 +27,16 @@ class LlamaFFMChatOptionsMergeTest {
     }
 
     @Test
+    @DisplayName("Should keep the default for thinking unless the prompt sets it")
+    void shouldMergeThinking() {
+        LlamaFFMChatOptions thinking = LlamaFFMChatOptions.builder().thinking(true).build();
+        assertNull(LlamaFFMChatOptions.fromGeneric(ChatOptions.builder().build(), DEFAULTS).getThinking());
+        assertTrue(LlamaFFMChatOptions.fromGeneric(ChatOptions.builder().build(), thinking).getThinking());
+        assertFalse(LlamaFFMChatOptions.fromGeneric(LlamaFFMChatOptions.builder().thinking(false).build(), thinking).getThinking());
+        assertEquals(true, ((LlamaFFMChatOptions) thinking.copy()).getThinking());
+    }
+
+    @Test
     @DisplayName("Sampling settings in the prompt should replace a greedy default")
     void shouldReplaceGreedyDefault() {
         assertFalse(LlamaFFMChatOptions.fromGeneric(LlamaFFMChatOptions.builder().temperature(0.8).build(), DEFAULTS).isGreedy());

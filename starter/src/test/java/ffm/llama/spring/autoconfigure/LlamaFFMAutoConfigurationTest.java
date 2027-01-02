@@ -83,6 +83,11 @@ class LlamaFFMAutoConfigurationTest {
                             "spring.ai.llamaffm.chat.context-size=1024",
                             "spring.ai.llamaffm.chat.threads=3",
                             "spring.ai.llamaffm.chat.gpu-layers=9",
+                            "spring.ai.llamaffm.chat.cpu-moe=true",
+                            "spring.ai.llamaffm.chat.cpu-moe-layers=4",
+                            "spring.ai.llamaffm.chat.moe-cache-mib=2048",
+                            "spring.ai.llamaffm.chat.moe-cache-cpu-share=0.25",
+                            "spring.ai.llamaffm.chat.thinking=false",
                             "spring.ai.llamaffm.chat.pool-size=2",
                             "spring.ai.llamaffm.chat.temperature=0.3",
                             "spring.ai.llamaffm.chat.min-p=0.2",
@@ -95,6 +100,10 @@ class LlamaFFMAutoConfigurationTest {
                         assertThat(config.getValue().getContextSize()).isEqualTo(1024);
                         assertThat(config.getValue().getCpuThreads()).isEqualTo(3);
                         assertThat(config.getValue().getGpuLayers()).isEqualTo(9);
+                        assertThat(config.getValue().isCpuMoe()).isTrue();
+                        assertThat(config.getValue().getCpuMoeLayers()).isEqualTo(4);
+                        assertThat(config.getValue().getMoeCacheMiB()).isEqualTo(2048);
+                        assertThat(config.getValue().getMoeCacheCpuShare()).isEqualTo(0.25f);
                         assertThat(config.getValue().getBatchSize()).isEqualTo(ModelConfig.createDefault().getBatchSize());
                         assertThat(config.getValue().isEmbeddings()).isFalse();
 
@@ -104,6 +113,7 @@ class LlamaFFMAutoConfigurationTest {
                         assertThat(options.getMaxTokens()).isEqualTo(50);
                         assertThat(options.getStopSequences()).isEqualTo(List.of("END", "STOP"));
                         assertThat(options.getSeed()).isNull();
+                        assertThat(options.getThinking()).isFalse();
                     });
         }
 

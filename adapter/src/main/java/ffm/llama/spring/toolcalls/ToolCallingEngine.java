@@ -117,6 +117,39 @@ public class ToolCallingEngine {
     }
 
     /**
+     * Run the tools that the model calls, and let it answer with their results, for replies that already have their
+     * calls apart. With internal tool execution turned off, return the calls instead.
+     *
+     * @param messages  Initial conversation messages
+     * @param generator Generates the reply to a conversation
+     * @param options   Chat options, with the context for the tools
+     * @return The model's last reply, with the token usage of all its replies
+     */
+    public ChatResponse runCalls(List<Message> messages, Function<List<Message>, ChatResponse> generator, ToolCallingChatOptions options) {
+        List<Message> conversation = new ArrayList<>(messages);
+        boolean runTools = ToolCallingChatOptions.isInternalToolExecutionEnabled(options);
+        ChatResponse previous = null;
+
+        for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+            ChatResponse response = withUsageOf(previous, generator.apply(conversation));
+            AssistantMessage reply = response.getResult().getOutput();
+            if (!reply.hasToolCalls()) return response;
+            if (!runTools) {
+                ChatGenerationMetadata metadata = ChatGenerationMetadata.builder().finishReason("TOOL_CALLS").build();
+                return new ChatResponse(List.of(new Generation(reply, metadata)), response.getMetadata());
+            }
+
+            ToolContext toolContext = new ToolContext(options.getToolContext());
+            conversation.add(reply);
+            conversation.add(ToolResponseMessage.builder().responses(reply.getToolCalls().stream()
+                    .map(call -> new ToolResponseMessage.ToolResponse(call.id(), call.name(), runTool(call.name(), call.arguments(), toolContext)))
+                    .toList()).build());
+            previous = response;
+        }
+        throw new IllegalStateException("Tool calling exceeded maximum iterations (" + MAX_ITERATIONS + ")");
+    }
+
+    /**
      * Add the token usage of the previous reply
      */
     private static ChatResponse withUsageOf(ChatResponse previous, ChatResponse response) {
@@ -175,23 +208,21 @@ public class ToolCallingEngine {
         List<ToolResponseMessage.ToolResponse> responses = new ArrayList<>();
 
         for (ToolCall call : toolCalls) {
-            ToolCallback callback = toolCallbacks.get(call.name());
-            String result;
-            if (callback == null) {
-                result = "Error: Unknown function: " + call.name();
-            } else {
-                try {
-                    // Execute function with context
-                    // ToolCallback.call(String functionInput, Map<String, Object> context)
-                    result = callback.call(call.arguments(), toolContext);
-                } catch (Exception e) {
-                    result = "Error executing " + call.name() + ": " + e.getMessage();
-                }
-            }
+            String result = runTool(call.name(), call.arguments(), toolContext);
             responses.add(new ToolResponseMessage.ToolResponse(UUID.randomUUID().toString(), call.name(), result));
         }
 
         return responses;
+    }
+
+    private String runTool(String name, String arguments, ToolContext toolContext) {
+        ToolCallback callback = toolCallbacks.get(name);
+        if (callback == null) return "Error: Unknown function: " + name;
+        try {
+            return callback.call(arguments, toolContext);
+        } catch (Exception e) {
+            return "Error executing " + name + ": " + e.getMessage();
+        }
     }
 
     /**

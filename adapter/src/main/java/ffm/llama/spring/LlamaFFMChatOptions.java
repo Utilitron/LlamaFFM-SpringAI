@@ -30,6 +30,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     private Float minP;
     private boolean greedy;
     private Integer seed;
+    private Boolean thinking;
 
     private LlamaFFMChatOptions() {
         // Use builder
@@ -133,6 +134,11 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         return seed;
     }
 
+    /** Whether the model thinks before it answers, or null if that is not set */
+    public Boolean getThinking() {
+        return thinking;
+    }
+
     @Override
     public ChatOptions copy() {
         return builder()
@@ -149,6 +155,7 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
                 .minP(this.minP)
                 .greedy(this.greedy)
                 .seed(this.seed)
+                .thinking(this.thinking)
                 .build();
     }
 
@@ -215,12 +222,13 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
         // Apply llama.cpp-specific fields
         LlamaFFMChatOptions llama = generic instanceof LlamaFFMChatOptions options ? options : null;
         if (defaults != null) {
-            builder.topK(defaults.topK).minP(defaults.minP).greedy(defaults.greedy).seed(defaults.seed);
+            builder.topK(defaults.topK).minP(defaults.minP).greedy(defaults.greedy).seed(defaults.seed).thinking(defaults.thinking);
         }
         if (generic.getTopK() != null) builder.topK(generic.getTopK());
         if (llama != null) {
             if (llama.minP != null) builder.minP(llama.minP);
             if (llama.seed != null) builder.seed(llama.seed);
+            if (llama.thinking != null) builder.thinking(llama.thinking);
             // Other sampling settings in the prompt replace a greedy default
             boolean setsSampling = llama.temperature != null || llama.topK != null || llama.topP != null
                     || llama.minP != null || llama.seed != null;
@@ -300,6 +308,16 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
             return this;
         }
 
+        /**
+         * Whether the model thinks before it answers, for models whose template can turn that on and off, such as Qwen.
+         * Its thoughts then come as {@code reasoningContent} in the metadata of the answer. Without this setting, the
+         * model decides, and its thoughts stay in the answer's text.
+         */
+        public Builder thinking(Boolean thinking) {
+            options.thinking = thinking;
+            return this;
+        }
+
         public Builder model(String model) {
             options.model = model;
             return this;
@@ -313,12 +331,13 @@ public class LlamaFFMChatOptions implements ChatOptions, ToolCallingChatOptions 
     @Override
     public String toString() {
         return String.format(
-                "LlamaFFMChatOptions[temp=%.2f, topP=%.2f, topK=%d, minP=%.3f, greedy=%s, maxTokens=%s, stops=%s]",
+                "LlamaFFMChatOptions[temp=%.2f, topP=%.2f, topK=%d, minP=%.3f, greedy=%s, thinking=%s, maxTokens=%s, stops=%s]",
                 temperature != null ? temperature : 0.0,
                 topP != null ? topP : 0.0,
                 topK != null ? topK : 0,
                 minP != null ? minP : 0.0f,
                 greedy,
+                thinking,
                 maxTokens,
                 stopSequences != null ? stopSequences.size() : 0
         );

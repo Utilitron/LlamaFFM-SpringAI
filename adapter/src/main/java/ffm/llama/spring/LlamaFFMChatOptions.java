@@ -9,13 +9,14 @@ import java.util.Objects;
 
 /**
  * llama.cpp-specific ChatOptions extension.
- * Adds min-p, greedy and seed to the standard Spring AI options.
+ * Adds min-p, greedy, seed and thinking to the standard Spring AI options.
  */
 public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
 
     private final @Nullable Float minP;
     private final boolean greedy;
     private final @Nullable Integer seed;
+    private final @Nullable Boolean thinking;
 
     private LlamaFFMChatOptions(Builder builder, ToolCallingChatOptions standard) {
         super(standard.getToolCallbacks(), standard.getToolContext(), standard.getModel(),
@@ -24,6 +25,7 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
         this.minP = builder.minP;
         this.greedy = Boolean.TRUE.equals(builder.greedy);
         this.seed = builder.seed;
+        this.thinking = builder.thinking;
     }
 
     public @Nullable Float getMinP() {
@@ -38,12 +40,18 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
         return seed;
     }
 
+    /** Whether the model thinks before it answers, or null if that is not set */
+    public @Nullable Boolean getThinking() {
+        return thinking;
+    }
+
     @Override
     public Builder mutate() {
         return copyStandard(this, builder())
                 .minP(this.minP)
                 .greedy(this.greedy)
-                .seed(this.seed);
+                .seed(this.seed)
+                .thinking(this.thinking);
     }
 
     /**
@@ -55,6 +63,7 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
         if (generic instanceof LlamaFFMChatOptions llama) {
             if (llama.minP != null) builder.minP(llama.minP);
             if (llama.seed != null) builder.seed(llama.seed);
+            if (llama.thinking != null) builder.thinking(llama.thinking);
             // Other sampling settings in the prompt replace a greedy default
             boolean setsSampling = llama.getTemperature() != null || llama.getTopK() != null || llama.getTopP() != null
                     || llama.minP != null || llama.seed != null;
@@ -88,12 +97,13 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
                 && o instanceof LlamaFFMChatOptions that
                 && greedy == that.greedy
                 && Objects.equals(minP, that.minP)
-                && Objects.equals(seed, that.seed);
+                && Objects.equals(seed, that.seed)
+                && Objects.equals(thinking, that.thinking);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(super.hashCode(), minP, greedy, seed);
+        return Objects.hash(super.hashCode(), minP, greedy, seed, thinking);
     }
 
     /**
@@ -107,6 +117,7 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
         private @Nullable Float minP;
         private @Nullable Boolean greedy;
         private @Nullable Integer seed;
+        private @Nullable Boolean thinking;
 
         public Builder minP(@Nullable Float minP) {
             this.minP = minP;
@@ -123,6 +134,16 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
             return this;
         }
 
+        /**
+         * Whether the model thinks before it answers, for models whose template can turn that on and off, such as Qwen.
+         * Its thoughts then come as {@code reasoningContent} in the metadata of the answer. Without this setting, the
+         * model decides, and its thoughts stay in the answer's text.
+         */
+        public Builder thinking(@Nullable Boolean thinking) {
+            this.thinking = thinking;
+            return this;
+        }
+
         @Override
         public Builder combineWith(ChatOptions.Builder<?> other) {
             super.combineWith(other);
@@ -130,6 +151,7 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
                 if (that.minP != null) this.minP = that.minP;
                 if (that.greedy != null) this.greedy = that.greedy;
                 if (that.seed != null) this.seed = that.seed;
+                if (that.thinking != null) this.thinking = that.thinking;
             }
             return this;
         }
@@ -143,8 +165,8 @@ public class LlamaFFMChatOptions extends DefaultToolCallingChatOptions {
     @Override
     public String toString() {
         return String.format(
-                "LlamaFFMChatOptions[temp=%s, topP=%s, topK=%s, minP=%s, greedy=%s, maxTokens=%s, stops=%d]",
-                getTemperature(), getTopP(), getTopK(), minP, greedy, getMaxTokens(),
+                "LlamaFFMChatOptions[temp=%s, topP=%s, topK=%s, minP=%s, greedy=%s, thinking=%s, maxTokens=%s, stops=%d]",
+                getTemperature(), getTopP(), getTopK(), minP, greedy, thinking, getMaxTokens(),
                 getStopSequences() != null ? getStopSequences().size() : 0
         );
     }

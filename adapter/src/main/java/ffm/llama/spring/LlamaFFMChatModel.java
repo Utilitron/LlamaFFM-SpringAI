@@ -38,6 +38,7 @@ import java.util.function.Consumer;
  * - Tool/function calling: returns the model's tool calls, which ChatClient executes
  * - Stop sequences
  * - Finish reasons and token usage
+ * - Thinking on or off, with the thoughts apart from the answer
  * - Temperature, top-p, top-k, min-p sampling
  */
 public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
@@ -97,6 +98,10 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
         // Map ChatOptions to SamplerConfig
         LlamaSampler.SamplerConfig samplerConfig = ChatOptionsMapper.map(options);
 
+        if (options.getThinking() != null) {
+            return toResponse(templateChat(samplerConfig, options).answer(prompt.getInstructions(), () -> false, (text, reasoning) -> {}));
+        }
+
         // With tools, describe them to the model and return any calls it makes
         if (hasTools(options)) {
             ToolCallingEngine toolEngine = new ToolCallingEngine(llmService, modelHandle, callbacksByName(options));
@@ -124,7 +129,9 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
 
         return Flux.create(sink -> {
             try {
-                if (hasTools(options)) {
+                if (options.getThinking() != null) {
+                    streamWithThoughts(sink, prompt, samplerConfig, options);
+                } else if (hasTools(options)) {
                     streamWithTools(sink, messages, samplerConfig, options);
                 } else {
                     Completion completion = generateText(messages, samplerConfig, options, sink::isCancelled, text -> emit(sink, text));
@@ -139,6 +146,36 @@ public class LlamaFFMChatModel implements ChatModel, StreamingChatModel {
                 sink.error(e);
             }
         });
+    }
+
+    private TemplateChat templateChat(LlamaSampler.SamplerConfig samplerConfig, LlamaFFMChatOptions options) {
+        return new TemplateChat(llmService, modelHandle.getFileName(), samplerConfig, options,
+                hasTools(options) ? options.getToolCallbacks() : List.of());
+    }
+
+    /**
+     * Stream the thoughts and the answer as they are written. The last response has all the thoughts, for the
+     * history, and the tool calls.
+     */
+    private void streamWithThoughts(FluxSink<ChatResponse> sink, Prompt prompt, LlamaSampler.SamplerConfig samplerConfig, LlamaFFMChatOptions options) {
+        TemplateChat.Reply reply = templateChat(samplerConfig, options).answer(prompt.getInstructions(), sink::isCancelled, (text, reasoning) ->
+                sink.next(new ChatResponse(List.of(new Generation(AssistantMessage.builder()
+                        .content(text).properties(TemplateChat.reasoning(reasoning)).build())))));
+        AssistantMessage last = AssistantMessage.builder()
+                .content("")
+                .properties(TemplateChat.reasoning(reply.message().getMetadata().getOrDefault(TemplateChat.REASONING, "").toString()))
+                .toolCalls(reply.message().getToolCalls())
+                .build();
+        sink.next(toResponse(last, completion(reply)));
+    }
+
+    private ChatResponse toResponse(TemplateChat.Reply reply) {
+        return toResponse(reply.message(), completion(reply));
+    }
+
+    private static Completion completion(TemplateChat.Reply reply) {
+        return new Completion(reply.cutOff() ? "LENGTH" : "STOP",
+                new DefaultUsage(reply.result().promptTokens(), reply.result().generatedTokens()));
     }
 
     /**

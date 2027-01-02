@@ -79,7 +79,8 @@ For embeddings, set `spring.ai.llamaffm.embedding.model-path` and inject `Embedd
 | Properties | For |
 |------------|-----|
 | `model-path`, `context-size`, `batch-size`, `gpu-layers`, `threads`, `flash-attention`, `pool-size` | Loading, under `spring.ai.llamaffm.chat` and `spring.ai.llamaffm.embedding` |
-| `temperature`, `top-p`, `top-k`, `min-p`, `greedy`, `seed`, `max-tokens`, `stop-sequences` | Replies, under `spring.ai.llamaffm.chat` |
+| `cpu-moe`, `cpu-moe-layers`, `moe-cache-mib`, `moe-cache-cpu-share` | Loading Mixture of Experts models that do not fit on the GPU, in the same places |
+| `temperature`, `top-p`, `top-k`, `min-p`, `greedy`, `seed`, `max-tokens`, `stop-sequences`, `thinking` | Replies, under `spring.ai.llamaffm.chat` |
 | `dimensions`, `truncate` | Embeddings, under `spring.ai.llamaffm.embedding` |
 
 `pool-size` is the number of requests that can run at once, 4 by default. Each one takes memory for its own context.
@@ -128,6 +129,36 @@ As in other Spring AI 2 models, `LlamaFFMChatModel` returns the model's tool cal
 `stream` sends the answer as it is written, also with tools. Text that could be the start of a tool call, such as JSON or a code block, arrives in one piece at the end.
 
 Small models sometimes call the same tool over and over. With the starter, a reply can call each tool 10 times. To change that, set `spring.ai.tools.limits.max-calls-per-tool-default`. Without the starter, Spring AI's own limit of 40 applies.
+
+## Thinking
+
+Turn the thinking of models such as Qwen on or off with `spring.ai.llamaffm.chat.thinking`, or for one prompt:
+
+```java
+var options = LlamaFFMChatOptions.builder().thinking(true).build();
+ChatResponse response = chatModel.call(new Prompt("What is 17 * 23?", options));
+response.getResult().getOutput().getText();                               // the answer
+response.getResult().getOutput().getMetadata().get("reasoningContent");   // the thoughts
+```
+
+When streaming, each `ChatResponse` has the new thoughts, and the last one has all of them.
+
+With `thinking` set, LlamaFFM uses the chat template in the model file, also for tools. Without it, nothing changes: the model decides whether to think, and its thoughts stay in the answer.
+
+For models such as Qwen and gpt-oss, `thinking` needs a LlamaFFM version after 1.1.0. Version 1.1.0 leaves their thoughts and tool calls in the text.
+
+## Large Mixture of Experts Models
+
+To run a model such as Qwen4 35B-A3B on a GPU that is too small for it, keep its experts in RAM:
+
+```properties
+spring.ai.llamaffm.chat.gpu-layers=99
+spring.ai.llamaffm.chat.cpu-moe=true
+spring.ai.llamaffm.chat.moe-cache-mib=4096
+spring.ai.llamaffm.chat.pool-size=1
+```
+
+`moe-cache-mib` keeps the most used experts on the GPU as well. It is experimental, and each of the `pool-size` contexts has its own cache. The [LlamaFFM README](https://github.com/Utilitron/LlamaFFM) has the details. Without the starter, set these on `ModelConfig`.
 
 ## Finish Reasons and Token Usage
 

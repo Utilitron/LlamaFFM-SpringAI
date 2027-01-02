@@ -28,6 +28,18 @@ public abstract class ModelProperties {
     /** Number of requests that can run at the same time. Each one needs memory for its own context. */
     private Integer poolSize;
 
+    /** Whether to keep the experts of Mixture of Experts (MoE) models in RAM, when the GPU is too small for them. */
+    private Boolean cpuMoe;
+
+    /** Number of layers, from the first on, whose experts stay in RAM. */
+    private Integer cpuMoeLayers;
+
+    /** Size in MiB of the GPU cache for experts kept in RAM, for each request that can run at the same time. Needs gpu-layers, and cpu-moe or cpu-moe-layers. Experimental. */
+    private Integer moeCacheMib;
+
+    /** Share of the MoE cache misses computed on the CPU, from 0 to 1. Experimental. */
+    private Float moeCacheCpuShare;
+
     ModelConfig.Builder toModelConfig() {
         ModelConfig.Builder config = ModelConfig.Builder.create();
         if (contextSize != null) config.contextSize(contextSize);
@@ -35,6 +47,10 @@ public abstract class ModelProperties {
         if (gpuLayers != null) config.gpuLayers(gpuLayers);
         if (threads != null) config.cpuThreads(threads);
         if (flashAttention != null) config.flashAttention(flashAttention);
+        if (cpuMoe != null) config.cpuMoe(cpuMoe);
+        if (cpuMoeLayers != null) config.cpuMoeLayers(cpuMoeLayers);
+        if (moeCacheMib != null) config.moeCacheMiB(moeCacheMib);
+        if (moeCacheCpuShare != null) config.moeCacheCpuShare(moeCacheCpuShare);
         return config;
     }
 
@@ -92,5 +108,37 @@ public abstract class ModelProperties {
 
     public void setPoolSize(Integer poolSize) {
         this.poolSize = poolSize;
+    }
+
+    public Boolean getCpuMoe() {
+        return cpuMoe;
+    }
+
+    public void setCpuMoe(Boolean cpuMoe) {
+        this.cpuMoe = cpuMoe;
+    }
+
+    public Integer getCpuMoeLayers() {
+        return cpuMoeLayers;
+    }
+
+    public void setCpuMoeLayers(Integer cpuMoeLayers) {
+        this.cpuMoeLayers = cpuMoeLayers;
+    }
+
+    public Integer getMoeCacheMib() {
+        return moeCacheMib;
+    }
+
+    public void setMoeCacheMib(Integer moeCacheMib) {
+        this.moeCacheMib = moeCacheMib;
+    }
+
+    public Float getMoeCacheCpuShare() {
+        return moeCacheCpuShare;
+    }
+
+    public void setMoeCacheCpuShare(Float moeCacheCpuShare) {
+        this.moeCacheCpuShare = moeCacheCpuShare;
     }
 }

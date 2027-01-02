@@ -1,6 +1,9 @@
 package ffm.llama.spring;
 
 import ffm.llama.binding.LlamaLoader;
+import ffm.llama.chat.ChatRequest;
+import ffm.llama.chat.Message;
+import ffm.llama.chat.ToolCall;
 import ffm.llama.message.LlmMessage;
 import ffm.llama.message.LlmMessageWithTools;
 import ffm.llama.message.MessageRole;
@@ -55,6 +58,8 @@ class LlamaFFMChatModelTest {
     private final Deque<List<String>> replies = new ArrayDeque<>();
     private final List<List<LlmMessage>> conversations = new ArrayList<>();
     private final List<String> toolInputs = new ArrayList<>();
+    private final Deque<Message> answers = new ArrayDeque<>();
+    private final List<ChatRequest> requests = new ArrayList<>();
     private int tokensGenerated;
     private LlamaFFMChatModel model;
     private ToolCallback weather;
@@ -85,6 +90,22 @@ class LlamaFFMChatModelTest {
             }
             return new GenerationResult(10, generated, reason);
         }).when(service).generateStreaming(anyString(), any(), any(), anyInt(), any());
+
+        when(service.chat(anyString(), any(), any(), anyInt(), any())).thenAnswer(invocation -> {
+            requests.add(invocation.getArgument(1));
+            int maxTokens = invocation.getArgument(3);
+            Predicate<LlmService.ChatDelta> callback = invocation.getArgument(4);
+            Message answer = answers.remove();
+            FinishReason reason = maxTokens == 1 ? FinishReason.MAX_TOKENS : FinishReason.END_OF_GENERATION;
+            if (!answer.reasoningContent().isEmpty()) callback.test(new LlmService.ChatDelta("", answer.reasoningContent()));
+            for (String word : answer.content().split("(?<= )")) {
+                if (!word.isEmpty() && !callback.test(new LlmService.ChatDelta(word, ""))) {
+                    reason = FinishReason.CALLBACK;
+                    break;
+                }
+            }
+            return new LlmService.ChatResult(answer, "", new GenerationResult(10, 5, reason));
+        });
 
         model = new LlamaFFMChatModel(service, "/models/test.gguf",
                 LlamaFFMChatOptions.builder().minP(0.1f).seed(7).build());
@@ -230,5 +251,71 @@ class LlamaFFMChatModelTest {
     @DisplayName("Should pass on errors that are not a stop")
     void shouldPropagateErrors() {
         assertThrows(RuntimeException.class, () -> model.call(new Prompt("hi")));
+    }
+
+    private static Prompt thinking(LlamaFFMChatOptions.Builder options) {
+        return new Prompt("hi", options.thinking(true).build());
+    }
+
+    private static Object thoughts(ChatResponse response) {
+        return response.getResult().getOutput().getMetadata().get("reasoningContent");
+    }
+
+    @Test
+    @DisplayName("Should turn thinking on or off and keep the thoughts apart from the answer")
+    void shouldSeparateThoughts() {
+        answers.add(Message.assistant("It is 4", "2 + 2"));
+        answers.add(Message.assistant("It is 4", "2 + 2"));
+        answers.add(Message.assistant("4"));
+
+        ChatResponse response = model.call(thinking(LlamaFFMChatOptions.builder()));
+        assertEquals("It is 4", response.getResult().getOutput().getText());
+        assertEquals("2 + 2", thoughts(response));
+        assertReported("STOP", 10, 5, response);
+
+        List<ChatResponse> chunks = model.stream(thinking(LlamaFFMChatOptions.builder())).collectList().block();
+        assertEquals(List.of("", "It ", "is ", "4", ""), texts(chunks));
+        assertEquals("2 + 2", thoughts(chunks.getFirst()));
+        assertEquals("2 + 2", thoughts(chunks.getLast()));
+        assertReported("STOP", 10, 5, chunks.getLast());
+
+        assertNull(thoughts(model.call(new Prompt("hi", LlamaFFMChatOptions.builder().thinking(false).build()))));
+        assertEquals(List.of(true, true, false), requests.stream().map(ChatRequest::isEnableThinking).toList());
+    }
+
+    @Test
+    @DisplayName("Should apply stop sequences and the token limit with thinking set")
+    void shouldStopWithThinking() {
+        answers.add(Message.assistant("one END two"));
+        assertEquals("one ", model.call(thinking(LlamaFFMChatOptions.builder().stopSequences(List.of("END")))).getResult().getOutput().getText());
+        answers.add(Message.assistant("one"));
+        assertReported("LENGTH", 10, 5, model.call(thinking(LlamaFFMChatOptions.builder().maxTokens(1))));
+    }
+
+    @Test
+    @DisplayName("ChatClient should run tool calls with thinking set, and show the model its calls and thoughts")
+    void shouldRunToolCallsWithThinking() {
+        for (boolean streaming : List.of(false, true)) {
+            requests.clear();
+            toolInputs.clear();
+            answers.add(new Message("assistant", "", null, "Look it up",
+                    List.of(new ToolCall("id1", "weather", "{\"city\": \"Oslo\"}"), new ToolCall("id2", "weather", "{\"city\": \"Rome\"}")), null, null));
+            answers.add(Message.assistant("Both sunny"));
+
+            ChatClient.ChatClientRequestSpec request = ChatClient.create(model).prompt().user("Weather?").tools(weather)
+                    .options(LlamaFFMChatOptions.builder().thinking(true));
+            assertEquals("Both sunny", streaming
+                    ? String.join("", request.stream().content().collectList().block())
+                    : request.call().content());
+
+            assertEquals(List.of("Oslo", "Rome"), toolInputs);
+            assertEquals("weather", requests.getFirst().getTools().getFirst().name());
+            List<Message> second = requests.getLast().getMessages();
+            assertEquals(List.of("user", "assistant", "tool", "tool"), second.stream().map(Message::role).toList());
+            assertEquals("Look it up", second.get(1).reasoningContent());
+            assertEquals(List.of("id1", "id2"), second.get(1).toolCalls().stream().map(ToolCall::id).toList());
+            assertEquals(List.of("id1", "id2"), second.subList(2, 4).stream().map(Message::toolCallId).toList());
+            assertTrue(second.getLast().content().contains("sunny in Rome"));
+        }
     }
 }

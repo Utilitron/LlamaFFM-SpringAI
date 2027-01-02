@@ -37,6 +37,9 @@ public class LlamaFFMChatProperties extends ModelProperties {
     /** Texts that end the reply. */
     private List<String> stopSequences;
 
+    /** Whether the model thinks before it answers. Without it, the model decides, and its thoughts stay in the answer. */
+    private Boolean thinking;
+
     LlamaFFMChatOptions toOptions() {
         return LlamaFFMChatOptions.builder()
                 .temperature(temperature)
@@ -47,6 +50,7 @@ public class LlamaFFMChatProperties extends ModelProperties {
                 .seed(seed)
                 .maxTokens(maxTokens)
                 .stopSequences(stopSequences)
+                .thinking(thinking)
                 .build();
     }
 
@@ -112,5 +116,13 @@ public class LlamaFFMChatProperties extends ModelProperties {
 
     public void setStopSequences(List<String> stopSequences) {
         this.stopSequences = stopSequences;
+    }
+
+    public Boolean getThinking() {
+        return thinking;
+    }
+
+    public void setThinking(Boolean thinking) {
+        this.thinking = thinking;
     }
 }
